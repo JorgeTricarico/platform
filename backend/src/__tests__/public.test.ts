@@ -24,15 +24,20 @@ const baseOrder = {
   orderNumber: 42,
   clientName: 'Ana Perez',
   clientPhone: '1165749397',
-  garmentName: 'Pantalón',
-  repairType: 'dobladillo',
-  description: 'Dobladillo simple',
+  clientId: 'client-uuid-1',
   status: 'listo',
   deliveryDate: '2026-05-10',
-  price: 3000,
   deposit: 1000,
   scanCount: 5,
   lastScannedAt: '2026-05-01T10:00:00Z',
+  items: [
+    {
+      garmentName: 'Pantalón',
+      repairType: 'dobladillo',
+      description: 'Dobladillo simple',
+      price: 3000,
+    },
+  ],
 };
 
 beforeEach(() => {
@@ -40,14 +45,63 @@ beforeEach(() => {
 });
 
 describe('GET /api/public/zenco/order/:id', () => {
-  it('returns order data by orderNumber', async () => {
+  it('returns order data by orderNumber and includes items', async () => {
     mockPrisma.order.findUnique.mockResolvedValue(baseOrder);
     mockPrisma.order.update.mockResolvedValue({ ...baseOrder, scanCount: 6 });
 
     const res = await request(app).get('/api/public/zenco/order/42');
     expect(res.status).toBe(200);
+    expect(mockPrisma.order.findUnique).toHaveBeenCalledWith({
+      where: { orderNumber: 42 },
+      include: { items: true },
+    });
     expect(res.body.clientName).toBe('Ana Perez');
+    expect(res.body.garmentName).toBe('Pantalón');
+    expect(res.body.repairType).toBe('dobladillo');
+    expect(res.body.price).toBe(3000);
     expect(res.body.status).toBe('listo');
+    expect(res.body.items).toEqual([
+      {
+        garmentName: 'Pantalón',
+        repairType: 'dobladillo',
+        description: 'Dobladillo simple',
+        price: 3000,
+      },
+    ]);
+  });
+
+  it('summarizes multiple items (concat names, dedupe repairTypes, sum prices)', async () => {
+    mockPrisma.order.findUnique.mockResolvedValue({
+      ...baseOrder,
+      items: [
+        { garmentName: 'Pantalón', repairType: 'dobladillo', description: 'Cortar 2cm', price: 3000 },
+        { garmentName: 'Camisa', repairType: 'cierre', description: 'Cambio cierre', price: 5000 },
+        { garmentName: 'Jean', repairType: 'dobladillo', description: 'Original', price: 4000 },
+      ],
+    });
+    mockPrisma.order.update.mockResolvedValue({ ...baseOrder, scanCount: 6 });
+
+    const res = await request(app).get('/api/public/zenco/order/42');
+    expect(res.status).toBe(200);
+    expect(res.body.garmentName).toBe('Pantalón, Camisa, Jean');
+    expect(res.body.repairType).toBe('dobladillo, cierre');
+    expect(res.body.price).toBe(12000);
+    expect(res.body.items).toHaveLength(3);
+  });
+
+  it('falls back safely when items is empty', async () => {
+    mockPrisma.order.findUnique.mockResolvedValue({
+      ...baseOrder,
+      items: [],
+    });
+    mockPrisma.order.update.mockResolvedValue({ ...baseOrder, scanCount: 6 });
+
+    const res = await request(app).get('/api/public/zenco/order/42');
+    expect(res.status).toBe(200);
+    expect(res.body.garmentName).toBe('Prenda');
+    expect(res.body.repairType).toBe('Arreglo');
+    expect(res.body.price).toBe(0);
+    expect(res.body.items).toEqual([]);
   });
 
   it('increments scanCount on every fetch', async () => {
@@ -98,25 +152,65 @@ describe('GET /api/public/zenco/order/:id', () => {
     expect(res.body.lastScannedAt).toBeUndefined();
   });
 
-  it('incluye otherActiveOrders en la respuesta', async () => {
+  it('incluye otherActiveOrders seleccionando items (sin campos viejos en Order) y usa OR(clientId, clientPhone)', async () => {
     mockPrisma.order.findUnique.mockResolvedValue(baseOrder);
     mockPrisma.order.update.mockResolvedValue({ ...baseOrder, scanCount: 6 });
     mockPrisma.order.findMany.mockResolvedValue([
       {
         orderNumber: 99,
-        garmentName: 'Camisa',
-        repairType: 'cierre',
         status: 'en_proceso',
         deliveryDate: '2026-05-20',
+        items: [
+          { garmentName: 'Camisa', repairType: 'cierre', price: 4000 },
+        ],
       },
     ]);
 
     const res = await request(app).get('/api/public/zenco/order/42');
     expect(res.status).toBe(200);
-    expect(res.body.otherActiveOrders).toBeDefined();
+    expect(mockPrisma.order.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          OR: [{ clientId: 'client-uuid-1' }, { clientPhone: '1165749397' }],
+          id: { not: 'ord-uuid-123' },
+          status: { not: 'entregado' },
+        },
+        select: {
+          orderNumber: true,
+          status: true,
+          deliveryDate: true,
+          items: {
+            select: {
+              garmentName: true,
+              repairType: true,
+              price: true,
+            },
+          },
+        },
+      })
+    );
     expect(res.body.otherActiveOrders).toHaveLength(1);
-    expect(res.body.otherActiveOrders[0].garmentName).toBe('Camisa');
-    expect(res.body.otherActiveOrders[0].orderNumber).toBe(99);
+    expect(res.body.otherActiveOrders[0]).toEqual({
+      orderNumber: 99,
+      garmentName: 'Camisa',
+      repairType: 'cierre',
+      status: 'en_proceso',
+      deliveryDate: '2026-05-20',
+    });
+  });
+
+  it('no consulta findMany y devuelve [] si clientPhone y clientId están vacíos', async () => {
+    mockPrisma.order.findUnique.mockResolvedValue({
+      ...baseOrder,
+      clientId: null,
+      clientPhone: '   ',
+    });
+    mockPrisma.order.update.mockResolvedValue({ ...baseOrder, scanCount: 6 });
+
+    const res = await request(app).get('/api/public/zenco/order/42');
+    expect(res.status).toBe(200);
+    expect(mockPrisma.order.findMany).not.toHaveBeenCalled();
+    expect(res.body.otherActiveOrders).toEqual([]);
   });
 
   it('otherActiveOrders está vacío cuando no hay otras órdenes', async () => {

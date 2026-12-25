@@ -105,6 +105,7 @@ vi.mock('../db.js', () => {
       update: vi.fn().mockResolvedValue({ id: 'err-mock' }),
       count: vi.fn().mockResolvedValue(0),
     },
+    $queryRaw: vi.fn().mockResolvedValue([{ '?column?': 1 }]),
     $transaction: vi.fn().mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
       if (typeof fn === 'function') {
         return fn(mockPrisma);

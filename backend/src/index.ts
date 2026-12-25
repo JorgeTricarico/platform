@@ -16,6 +16,7 @@ import { authenticate, requireBusiness } from './middleware/auth.js';
 import { authRoutes } from './routes/auth.js';
 import { publicRoutes } from './routes/public.js';
 import { errorsRoutes } from './routes/errors.js';
+import { prisma } from './db.js';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -76,6 +77,16 @@ app.use('/api/whatsapp', authenticate, whatsappRoutes);
 // Health check para Render
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', services: ['zenco', 'mg_masajes'], timestamp: new Date().toISOString() });
+});
+
+// Health check de base de datos (usado por keep-alive para evitar pausa de Supabase)
+app.get('/health/db', async (_req, res) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    res.json({ status: 'ok', db: 'connected', timestamp: new Date().toISOString() });
+  } catch {
+    res.status(503).json({ status: 'degraded', db: 'error', timestamp: new Date().toISOString() });
+  }
 });
 
 // Backwards compatibility: redirect old routes

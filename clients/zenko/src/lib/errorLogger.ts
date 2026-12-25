@@ -30,6 +30,23 @@ const FLUSH_DELAY_MS = 1000;
 let queue: LogPayload[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 
+function isBenignBrowserNoise(message: string, stack?: string): boolean {
+  if (
+    message.includes('ResizeObserver loop completed with undelivered notifications') ||
+    message.includes('ResizeObserver loop limit exceeded')
+  ) {
+    return true;
+  }
+  if (
+    message === 'Rejected' &&
+    stack !== undefined &&
+    (stack.includes('serviceWorker.register') || stack.includes('registerSW.js'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export function logError(
   err: unknown,
   level: 'error' | 'warning' = 'error',
@@ -51,6 +68,8 @@ export function logError(
   } else {
     message = 'Unknown error';
   }
+
+  if (isBenignBrowserNoise(message, stack)) return;
 
   const payload: LogPayload = {
     business: BUSINESS.slug,

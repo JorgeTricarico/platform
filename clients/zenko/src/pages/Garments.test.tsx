@@ -21,6 +21,8 @@ vi.mock('../components/PhotoGallery', () => ({
 import { fetchGarments, createGarment as createGarmentImport, searchClients } from '../services/api';
 import { generateTicket } from '../services/generateTicket';
 
+const FUTURE_DATE = new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
+
 const makeItem = (garmentName: string, repairType: string, description: string, price: number) => ({
   id: `ITEM-${garmentName}`, orderId: 'ORD', garmentName, repairType, description, price,
 });
@@ -330,7 +332,7 @@ describe('Garments page', () => {
     fireEvent.change(priceInputs[0], { target: { value: '5000' } });
 
     const dateInputs = document.querySelectorAll('input[name="deliveryDate"]');
-    fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
+    fireEvent.change(dateInputs[0], { target: { value: FUTURE_DATE } });
 
     fireEvent.submit(screen.getByRole('button', { name: /guardar/i }).closest('form')!);
 
@@ -383,7 +385,7 @@ describe('Garments page', () => {
 
     // Rellenar fecha de entrega (requerida)
     const dateInputs = document.querySelectorAll('input[name="deliveryDate"]');
-    fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
+    fireEvent.change(dateInputs[0], { target: { value: FUTURE_DATE } });
 
     // Submit
     fireEvent.submit(screen.getByRole('button', { name: /guardar/i }).closest('form')!);
@@ -604,7 +606,7 @@ describe('BUG: Cruce y pérdida de seña/monto al crear (Bug 2 & 3)', () => {
     fireEvent.change(depositInput, { target: { value: '15000' } });
 
     const dateInputs = document.querySelectorAll('input[name="deliveryDate"]');
-    fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
+    fireEvent.change(dateInputs[0], { target: { value: FUTURE_DATE } });
 
     fireEvent.submit(screen.getByRole('button', { name: /guardar/i }).closest('form')!);
 
@@ -643,7 +645,7 @@ describe('BUG: Cruce y pérdida de seña/monto al crear (Bug 2 & 3)', () => {
     // Seña vacía (0)
 
     const dateInputs = document.querySelectorAll('input[name="deliveryDate"]');
-    fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
+    fireEvent.change(dateInputs[0], { target: { value: FUTURE_DATE } });
 
     fireEvent.submit(screen.getByRole('button', { name: /guardar/i }).closest('form')!);
 
@@ -683,7 +685,7 @@ describe('BUG: Cruce y pérdida de seña/monto al crear (Bug 2 & 3)', () => {
     fireEvent.change(depositInput, { target: { value: '3000' } });
 
     const dateInputs = document.querySelectorAll('input[name="deliveryDate"]');
-    fireEvent.change(dateInputs[0], { target: { value: '2026-12-01' } });
+    fireEvent.change(dateInputs[0], { target: { value: FUTURE_DATE } });
 
     fireEvent.submit(screen.getByRole('button', { name: /guardar/i }).closest('form')!);
 
@@ -751,7 +753,7 @@ describe('Crear orden — validación cliente existente no seleccionado', () => 
     await openCreateModal();
     // Permanece en modo "existente" (default), sin seleccionar ningún cliente
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     expect(screen.getByText(/seleccioná un cliente de la lista/i)).toBeInTheDocument();
     expect(createGarmentImport).not.toHaveBeenCalled();
@@ -761,7 +763,7 @@ describe('Crear orden — validación cliente existente no seleccionado', () => 
     await openCreateModal();
     // Intentar submit en modo existente primero para disparar el error
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     expect(screen.getByText(/seleccioná un cliente de la lista/i)).toBeInTheDocument();
     // Cambiar a nuevo cliente → el error desaparece
@@ -781,7 +783,7 @@ describe('Crear orden — validación cliente existente no seleccionado', () => 
     // El cliente fue seleccionado
     expect(screen.getByText(/seleccionado:/i)).toBeInTheDocument();
     fillItem(0, 'Camisa', 'Cierre', '3000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => expect(createGarmentImport).toHaveBeenCalledTimes(1));
     const call = (createGarmentImport as ReturnType<typeof vi.fn>).mock.calls[0][0];
@@ -906,7 +908,7 @@ describe('Crear orden — gestión de múltiples prendas', () => {
     fillItem(1, 'Camisa', 'Cierre', '3000');
     fireEvent.click(screen.getByRole('button', { name: /añadir.*prenda/i }));
     fillItem(2, 'Vestido', 'Entalle', '12000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       expect(createGarmentImport).toHaveBeenCalledTimes(1);
@@ -922,7 +924,7 @@ describe('Crear orden — gestión de múltiples prendas', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000'); // sin description
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       const call = (createGarmentImport as ReturnType<typeof vi.fn>).mock.calls[0][0];
@@ -934,7 +936,7 @@ describe('Crear orden — gestión de múltiples prendas', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000', 'Subir 4cm del borde');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       const call = (createGarmentImport as ReturnType<typeof vi.fn>).mock.calls[0][0];
@@ -957,7 +959,7 @@ describe('Crear orden — payload completo enviado al API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       const call = (createGarmentImport as ReturnType<typeof vi.fn>).mock.calls[0][0];
@@ -969,7 +971,7 @@ describe('Crear orden — payload completo enviado al API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       const call = (createGarmentImport as ReturnType<typeof vi.fn>).mock.calls[0][0];
@@ -981,7 +983,7 @@ describe('Crear orden — payload completo enviado al API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     // No se llena el campo de seña
     submitForm();
     await waitFor(() => {
@@ -994,11 +996,11 @@ describe('Crear orden — payload completo enviado al API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-11-15');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       const call = (createGarmentImport as ReturnType<typeof vi.fn>).mock.calls[0][0];
-      expect(call.deliveryDate).toBe('2026-11-15');
+      expect(call.deliveryDate).toBe(FUTURE_DATE);
     });
   });
 
@@ -1006,7 +1008,7 @@ describe('Crear orden — payload completo enviado al API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente('Claudia Ramos', '1155443322');
     fillItem(0, 'Chaqueta', 'Cremallera', '8000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       const call = (createGarmentImport as ReturnType<typeof vi.fn>).mock.calls[0][0];
@@ -1019,7 +1021,7 @@ describe('Crear orden — payload completo enviado al API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Vestido de Novia', 'Ajuste de talle', '25000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       const call = (createGarmentImport as ReturnType<typeof vi.fn>).mock.calls[0][0];
@@ -1036,7 +1038,7 @@ describe('Crear orden — payload completo enviado al API', () => {
     fireEvent.change(garmentInputs[0], { target: { value: 'Chaleco' } });
     const repairInputs = screen.getAllByPlaceholderText(/arreglo \(ej:/i);
     fireEvent.change(repairInputs[0], { target: { value: 'Botones' } });
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       expect(createGarmentImport).not.toHaveBeenCalled();
@@ -1062,7 +1064,7 @@ describe('Bug A2 — Validación precio $0 en items', () => {
     const repairInputs = screen.getAllByPlaceholderText(/arreglo \(ej:/i);
     fireEvent.change(repairInputs[0], { target: { value: 'Dobladillo' } });
     // Precio queda en 0 (no se llena)
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       expect(createGarmentImport).not.toHaveBeenCalled();
@@ -1077,7 +1079,7 @@ describe('Bug A2 — Validación precio $0 en items', () => {
     const repairInputs = screen.getAllByPlaceholderText(/arreglo \(ej:/i);
     fireEvent.change(repairInputs[0], { target: { value: 'Dobladillo' } });
     // Precio queda en 0
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       expect(screen.getByText(/ingresá el precio de cada prenda/i)).toBeInTheDocument();
@@ -1088,7 +1090,7 @@ describe('Bug A2 — Validación precio $0 en items', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       expect(createGarmentImport).toHaveBeenCalledTimes(1);
@@ -1192,7 +1194,7 @@ describe('Crear orden — validación fecha de entrega', () => {
     submitForm();
     expect(screen.getByText(/fecha de entrega no puede ser una fecha pasada/i)).toBeInTheDocument();
     // Corregir la fecha
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     expect(screen.queryByText(/fecha de entrega no puede ser una fecha pasada/i)).not.toBeInTheDocument();
   });
 
@@ -1236,7 +1238,7 @@ describe('Crear orden — flujo de éxito completo', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       expect(screen.queryByText('Registrar Nueva Orden')).not.toBeInTheDocument();
@@ -1247,7 +1249,7 @@ describe('Crear orden — flujo de éxito completo', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       // fetchGarments inicial + recarga post-create = 2 llamadas
@@ -1259,7 +1261,7 @@ describe('Crear orden — flujo de éxito completo', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente('María Test', '1111111111');
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => expect(screen.queryByText('Registrar Nueva Orden')).not.toBeInTheDocument());
     // Reabrir modal — campos deben estar vacíos (no datos del submit anterior)
@@ -1283,7 +1285,7 @@ describe('Crear orden — manejo de errores de API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       expect(screen.getByText(/error al guardar la orden/i)).toBeInTheDocument();
@@ -1295,7 +1297,7 @@ describe('Crear orden — manejo de errores de API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       // El modal sigue abierto
@@ -1308,7 +1310,7 @@ describe('Crear orden — manejo de errores de API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       const saveBtn = screen.getByRole('button', { name: /guardar/i });
@@ -1322,7 +1324,7 @@ describe('Crear orden — manejo de errores de API', () => {
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       expect(screen.queryByText('Registrar Nueva Orden')).not.toBeInTheDocument();
@@ -1450,7 +1452,7 @@ describe('Editar orden — guardar cambios', () => {
 // ─── BUG A1: Modal edición muestra solo el primer item ───────────────────────
 const mockGarmentMultiItem = {
   id: 'ORD-MULTI', orderNumber: 10, clientName: 'Ana Test', clientPhone: '11-0000-0000',
-  status: 'en_proceso', intakeDate: '2026-04-01', deliveryDate: '2026-12-01', deposit: 0,
+  status: 'en_proceso', intakeDate: '2026-04-01', deliveryDate: FUTURE_DATE, deposit: 0,
   items: [
     makeItem('Campera', 'cierre', 'Cambiar cierre', 10000),
     makeItem('Pantalón', 'dobladillo', 'Subir 3cm', 5000),
@@ -1557,7 +1559,7 @@ describe('BUG A4 — Race condition: cerrar modal antes de que resuelva createGa
     await openCreateModalNuevoCliente();
     fillNuevoCliente();
     fillItem(0, 'Pantalón', 'Dobladillo', '5000');
-    setDeliveryDate('2026-12-01');
+    setDeliveryDate(FUTURE_DATE);
     submitForm();
     await waitFor(() => {
       expect(fetchGarments).toHaveBeenCalledTimes(2);
@@ -1601,7 +1603,7 @@ describe('BUG A5 — Fecha pasada en edición muestra advertencia pero no bloque
     fireEvent.click(screen.getAllByText('Editar')[0]);
 
     const dateInput = document.querySelector('input[name="deliveryDate"]') as HTMLInputElement;
-    fireEvent.change(dateInput, { target: { value: '2026-12-01' } });
+    fireEvent.change(dateInput, { target: { value: FUTURE_DATE } });
 
     submitForm();
     await waitFor(() => {

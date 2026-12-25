@@ -285,6 +285,12 @@ export interface PublicStatusResponse {
   deliveryDate: string;
   price: number;
   deposit: number;
+  items?: Array<{
+    garmentName: string;
+    repairType: string;
+    description?: string;
+    price: number;
+  }>;
   otherActiveOrders?: Array<{
     orderNumber: number;
     garmentName: string;

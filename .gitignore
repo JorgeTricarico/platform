@@ -31,3 +31,7 @@ test-results/
 # Agent Orchestration Kit (symlinks)
 .agents/project-context.md
 backend/scripts/normalize-phones-*.log.json
+
+# Backups locales de producción y uploads locales
+backups/
+backend/uploads/

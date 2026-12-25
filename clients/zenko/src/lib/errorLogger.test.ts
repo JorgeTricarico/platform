@@ -126,6 +126,26 @@ describe('errorLogger', () => {
       const queue = __getQueueForTests();
       expect(queue[0].message).toBe('Unknown error');
     });
+
+    it('descarta ResizeObserver loop noise benigno', () => {
+      logError('ResizeObserver loop completed with undelivered notifications.');
+      logError('ResizeObserver loop limit exceeded');
+      expect(__getQueueForTests()).toHaveLength(0);
+    });
+
+    it('descarta rechazo de registro de Service Worker benigno', () => {
+      const err = new Error('Rejected');
+      err.stack = 'Error: Rejected\n    at navigator.serviceWorker.register\n    at https://zenko-app.onrender.com/registerSW.js:1:98';
+      logError(err);
+      expect(__getQueueForTests()).toHaveLength(0);
+    });
+
+    it('conserva errores "Rejected" que no provienen del Service Worker', () => {
+      const err = new Error('Rejected');
+      err.stack = 'Error: Rejected\n    at submitOrder (Garments.tsx:120)';
+      logError(err);
+      expect(__getQueueForTests()).toHaveLength(1);
+    });
   });
 
   describe('flush (POST al backend)', () => {

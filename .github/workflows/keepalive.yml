@@ -1,0 +1,17 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Cada 3 días a las 12:00 UTC (09:00 Argentina)
+    - cron: '0 12 */3 * *'
+  workflow_dispatch:
+
+jobs:
+  ping-db:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping backend /health/db
+        run: |
+          RESPONSE=$(curl -fsS --retry 4 --retry-delay 15 --retry-all-errors --max-time 90 "https://platform-backend-8upb.onrender.com/health/db")
+          echo "Response: $RESPONSE"
+          echo "$RESPONSE" | grep -q '"db":"connected"'

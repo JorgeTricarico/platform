@@ -12,7 +12,8 @@
     "test": "npm run type-check && vitest run",
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "backup:db": "node scripts/backup-db.mjs"
   },
   "devDependencies": {
     "jsdom": "^25.0.0",
