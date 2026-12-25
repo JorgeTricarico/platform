@@ -12,10 +12,12 @@ import { garmentPhotosRoutes } from './routes/garment-photos.js';
 import { whatsappRoutes } from './routes/whatsapp.js';
 import { chatHistoryRoutes } from './routes/chat-history.js';
 import { errorHandler, requestLogger } from './middleware/errorHandler.js';
+import { usageTracker } from './middleware/usageTracker.js';
 import { authenticate, requireBusiness } from './middleware/auth.js';
 import { authRoutes } from './routes/auth.js';
 import { publicRoutes } from './routes/public.js';
 import { errorsRoutes } from './routes/errors.js';
+import { usageRoutes } from './routes/usage.js';
 import { prisma } from './db.js';
 
 const app = express();
@@ -51,6 +53,7 @@ app.use(cors({
 }));
 app.use(express.json());
 app.use(requestLogger);
+app.use(usageTracker);
 
 // Static files — serve uploaded garment photos
 app.use('/uploads', express.static(path.resolve('uploads')));
@@ -62,6 +65,9 @@ app.use('/api/zenco/chat', chatZencoRoutes);
 
 // Error tracking — POST publico, GET/PATCH con auth (manejado internamente)
 app.use('/api/errors', errorsRoutes);
+
+// Usage telemetry — POST publico (rate-limited), GET /summary con auth
+app.use('/api/usage', usageRoutes);
 
 // Protected routes — JWT required + business check
 app.use('/api/zenco', authenticate, requireBusiness('zenco'), zencoRoutes);

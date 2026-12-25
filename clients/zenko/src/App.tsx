@@ -35,6 +35,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider, useToast } from './components/ToastContext';
 import { AuthProvider, useAuth } from './components/AuthContext';
 import { setupOnlineSync } from './services/sync';
+import { trackEvent, trackPageView } from './lib/analytics';
 import { BUSINESS } from './config/business';
 import logoUrl from './assets/logo.png';
 
@@ -93,6 +94,14 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
+    trackEvent('app_open', { feature: 'app' });
+  }, []);
+
+  useEffect(() => {
+    trackPageView(activeTab);
+  }, [activeTab]);
+
+  useEffect(() => {
     const cleanup = setupOnlineSync((count) => {
       toast.success(`${count} cambio${count > 1 ? 's' : ''} sincronizado${count > 1 ? 's' : ''}`);
     });
@@ -129,6 +138,7 @@ function AppContent() {
   };
 
   const handleFABCreate = () => {
+    trackEvent('fab_new_order_click', { feature: 'garments' });
     navigate('garments');
     setCreateTrigger(t => t + 1);
   };

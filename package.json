@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "test:ui": "vitest --ui",
     "test:coverage": "vitest run --coverage",
-    "backup:db": "node scripts/backup-db.mjs"
+    "backup:db": "node scripts/backup-db.mjs",
+    "usage:report": "node scripts/usage-report.mjs"
   },
   "devDependencies": {
     "jsdom": "^25.0.0",

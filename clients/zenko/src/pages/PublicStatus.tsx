@@ -5,6 +5,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { trackEvent } from '../lib/analytics';
 import { BUSINESS } from '../config/business';
 
 const STEPS = [
@@ -60,7 +61,17 @@ export default function PublicStatus() {
     }
 
     fetchPublicStatus(orderId)
-      .then(setOrder)
+      .then((data) => {
+        setOrder(data);
+        trackEvent('public_order_viewed', {
+          feature: 'public_status',
+          actor: 'client',
+          metadata: {
+            status: data.status,
+            otherActiveCount: data.otherActiveOrders?.length ?? 0,
+          },
+        });
+      })
       .catch(err => {
         console.error(err);
         setError('No pudimos encontrar tu pedido. Por favor, verifica el código en tu ticket.');

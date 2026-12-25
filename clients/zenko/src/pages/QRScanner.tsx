@@ -3,6 +3,7 @@ import jsQR from 'jsqr';
 import { QrCode, Camera, Package, Truck, CheckCheck, FlipHorizontal2, X, Undo2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { whatsappLinkProps } from '../lib/phone';
+import { trackEvent } from '../lib/analytics';
 import { fetchGarments, updateGarmentStatus } from '../services/api';
 import type { DBGarment } from '../services/api';
 import { useToast } from '../components/ToastContext';
@@ -233,6 +234,10 @@ export default function QRScanner() {
 
     try {
       const updated = await updateGarmentStatus(garment.id, targetStatus);
+      trackEvent('qr_scan_success', {
+        feature: 'qr_scanner',
+        metadata: { targetStatus, unchanged: Boolean(updated.unchanged) },
+      });
 
       // Si el backend indica que no hubo cambio (re-scan al mismo estado),
       // mostrar alert amarillo informativo y no agregar al historial.
@@ -330,6 +335,7 @@ export default function QRScanner() {
     }
     try {
       await updateGarmentStatus(entry.garmentId, entry.previousStatus);
+      trackEvent('qr_scan_undo', { feature: 'qr_scanner' });
       // Sync el cache local
       garmentsRef.current = garmentsRef.current.map(g =>
         g.id === entry.garmentId ? { ...g, status: entry.previousStatus } : g

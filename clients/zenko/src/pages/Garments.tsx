@@ -12,6 +12,7 @@ import { Select } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { whatsappLinkProps } from '../lib/phone';
+import { trackEvent } from '../lib/analytics';
 import { Search, SlidersHorizontal, X, Smartphone } from 'lucide-react';
 
 // ─── Hook mobile ────────────────────────────────────────────────────────────
@@ -259,6 +260,7 @@ export default function Garments({ externalSearch = '', createTrigger = 0 }: Gar
   };
 
   const openEdit = (g: DBGarment) => {
+    trackEvent('order_edit_open', { feature: 'garments' });
     const firstItem = (g.items ?? [])[0] ?? { garmentName: '', repairType: '', description: '', price: 0 };
     setEditTarget(g);
     setEditForm({
@@ -373,6 +375,7 @@ export default function Garments({ externalSearch = '', createTrigger = 0 }: Gar
         variant="outline"
         size="sm"
         onClick={async () => {
+          trackEvent('ticket_download', { feature: 'garments' });
           const { generateTicket } = await import('../services/generateTicket');
           generateTicket(g);
         }}
@@ -411,7 +414,10 @@ export default function Garments({ externalSearch = '', createTrigger = 0 }: Gar
           {todayPending.length > 0 && (
             <button
               type="button"
-              onClick={() => { setDateFrom(today); setDateTo(today); setStatusFilter('all'); setOnlyOverdue(false); }}
+              onClick={() => {
+                trackEvent('filter_used', { feature: 'garments', metadata: { filter: 'today_deliveries' } });
+                setDateFrom(today); setDateTo(today); setStatusFilter('all'); setOnlyOverdue(false);
+              }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border bg-status-proceso-bg text-status-proceso-text border-status-proceso-border text-xs font-semibold hover:opacity-90 transition-opacity"
             >
               📅 {todayPending.length} entrega{todayPending.length > 1 ? 's' : ''} hoy
@@ -420,7 +426,10 @@ export default function Garments({ externalSearch = '', createTrigger = 0 }: Gar
           {staleReady.length > 0 && (
             <button
               type="button"
-              onClick={() => { setStatusFilter('listo'); setOnlyOverdue(true); setDateFrom(''); setDateTo(''); }}
+              onClick={() => {
+                trackEvent('filter_used', { feature: 'garments', metadata: { filter: 'stale_ready' } });
+                setStatusFilter('listo'); setOnlyOverdue(true); setDateFrom(''); setDateTo('');
+              }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border bg-status-overdue-bg text-status-overdue-text border-status-overdue-border text-xs font-semibold hover:opacity-90 transition-opacity"
             >
               ⏰ {staleReady.length} lista{staleReady.length > 1 ? 's' : ''} sin retirar
@@ -443,7 +452,10 @@ export default function Garments({ externalSearch = '', createTrigger = 0 }: Gar
             <button
               key={key}
               type="button"
-              onClick={() => setStatusFilter(key)}
+              onClick={() => {
+                trackEvent('filter_used', { feature: 'garments', metadata: { filter: `status:${key}` } });
+                setStatusFilter(key);
+              }}
               className={cn(
                 'px-3 py-1 rounded-full border text-xs font-semibold transition-colors cursor-pointer',
                 isActive

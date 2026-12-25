@@ -214,3 +214,29 @@ model ErrorLog {
   @@index([business, source, createdAt])
   @@map("error_logs")
 }
+
+// =============================================
+// TELEMETRIA DE USO — Eventos API y Frontend
+// =============================================
+
+model UsageEvent {
+  id         String   @id @default(uuid())
+  business   String   // "zenco" | "mg_masajes" | "public" | "system"
+  source     String   // "api" | "frontend"
+  actor      String   // "staff" | "client" | "anonymous"
+  event      String   // Ej: "GET /api/zenco/garments", "page_view", "ticket_download"
+  feature    String?  // Ej: "garments", "dashboard", "finances", "qr_scanner", "public_status"
+  statusCode Int?
+  durationMs Int?
+  userName   String?
+  sessionId  String?
+  deviceType String?  // "pwa" | "mobile" | "tablet" | "desktop" | "bot" | "unknown"
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  @@index([business, source, createdAt])
+  @@index([event, createdAt])
+  @@index([feature, createdAt])
+  @@index([actor, createdAt])
+  @@map("usage_events")
+}

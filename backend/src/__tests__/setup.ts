@@ -105,6 +105,13 @@ vi.mock('../db.js', () => {
       update: vi.fn().mockResolvedValue({ id: 'err-mock' }),
       count: vi.fn().mockResolvedValue(0),
     },
+    usageEvent: {
+      create: vi.fn().mockResolvedValue({ id: 'usage-mock' }),
+      createMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+      groupBy: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
+    },
     $queryRaw: vi.fn().mockResolvedValue([{ '?column?': 1 }]),
     $transaction: vi.fn().mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) => {
       if (typeof fn === 'function') {
