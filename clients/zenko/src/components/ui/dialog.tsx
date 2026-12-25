@@ -30,7 +30,11 @@ function Dialog({ open, onOpenChange, children, className }: DialogProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="fixed inset-0 bg-black/50 backdrop-blur-sm" onClick={() => onOpenChange(false)} />
-      <div className={cn('relative z-50 w-[min(95vw,32rem)] max-h-[90vh] overflow-y-auto', className)}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        className={cn('relative z-50 w-[min(95vw,32rem)] max-h-[90vh] overflow-y-auto', className)}
+      >
         {children}
       </div>
     </div>
