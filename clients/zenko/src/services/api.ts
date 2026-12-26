@@ -300,8 +300,9 @@ export interface PublicStatusResponse {
   }>;
 }
 
-export const fetchPublicStatus = async (id: string): Promise<PublicStatusResponse> => {
-  const res = await fetch(`${API_BASE}/api/public/${BUSINESS.slug}/order/${id}`);
+export const fetchPublicStatus = async (id: string, src?: string): Promise<PublicStatusResponse> => {
+  const qs = src ? `?src=${encodeURIComponent(src)}` : '';
+  const res = await fetch(`${API_BASE}/api/public/${BUSINESS.slug}/order/${id}${qs}`);
   if (!res.ok) throw new Error("No pudimos encontrar el estado de tu pedido.");
   return res.json();
 };

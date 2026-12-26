@@ -98,6 +98,7 @@ export function classifyApiRequest(
 }
 
 function scheduleFlush(): void {
+  if (process.env.NODE_ENV === 'test') return;
   if (flushTimer !== null) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;

@@ -105,7 +105,7 @@ export async function generateTicket(order: DBGarment): Promise<void> {
   const appOrigin = window.location.hostname === 'localhost' || window.location.hostname.match(/^\d+\.\d+\.\d+\.\d+$/)
     ? 'https://zenko-app.onrender.com'
     : window.location.origin;
-  const trackingUrl = `${appOrigin}/?view=status&order=${order.orderNumber}`;
+  const trackingUrl = `${appOrigin}/?view=status&order=${order.orderNumber}&src=ticket`;
   const qrDataUrl = await QRCode.toDataURL(trackingUrl, { width: 200, margin: 1 });
   doc.addImage(qrDataUrl, 'PNG', (W - 36) / 2, qrY, 36, 36);
 

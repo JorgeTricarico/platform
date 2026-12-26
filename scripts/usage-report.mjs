@@ -306,6 +306,159 @@ async function run() {
       }
     }
 
+    // ─── SECCIÓN 3: EXPERIENCIA DEL CLIENTE (QR, TICKET Y PORTAL PÚBLICO) ───
+    line();
+    line('## 3. Experiencia del Cliente — Escaneos QR y Portal Público');
+
+    const qrHistQ = await client.query(`
+      SELECT
+        count(*) FILTER (WHERE "createdAt" >= '2026-05-01T00:00:00Z') AS orders_since_qr,
+        count(*) FILTER (WHERE "scanCount" > 0) AS orders_scanned,
+        COALESCE(sum("scanCount"), 0) AS total_scans,
+        count(DISTINCT COALESCE("clientId", "clientPhone")) FILTER (WHERE "scanCount" > 0) AS unique_clients_scanned,
+        round(avg("scanCount") FILTER (WHERE "scanCount" > 0)::numeric, 2) AS avg_scans_per_order
+      FROM public.orders
+    `);
+    const qh = qrHistQ.rows[0];
+    line();
+    line('### Histórico acumulado (tabla `orders`)');
+    line(`- **Clientes únicos que escanearon:** ${qh.unique_clients_scanned}`);
+    line(`- **Órdenes escaneadas:** ${qh.orders_scanned} / ${qh.orders_since_qr} desde mayo 2026 (${pct(qh.orders_scanned, qh.orders_since_qr)})`);
+    line(`- **Escaneos acumulados totales:** ${qh.total_scans} (promedio ${qh.avg_scans_per_order ?? 0} por orden escaneada)`);
+
+    const qrMonthQ = await client.query(`
+      SELECT substring("lastScannedAt", 1, 7) AS month,
+             count(*) AS orders_scanned,
+             sum("scanCount") AS total_scans
+      FROM public.orders
+      WHERE "scanCount" > 0 AND "lastScannedAt" IS NOT NULL
+      GROUP BY 1 ORDER BY 1
+    `);
+    if (qrMonthQ.rows.length > 0) {
+      line();
+      line('| Mes (último escaneo) | Órdenes | Escaneos |');
+      line('|---|---:|---:|');
+      for (const r of qrMonthQ.rows) {
+        line(`| ${r.month} | ${r.orders_scanned} | ${r.total_scans} |`);
+      }
+    }
+
+    const qrTopQ = await client.query(`
+      SELECT o."orderNumber",
+             split_part(trim(o."clientName"), ' ', 1) AS first_name,
+             o.status,
+             o."scanCount",
+             substring(o."lastScannedAt", 1, 10) AS last_scan_date,
+             (SELECT count(*) FROM public.orders o2
+              WHERE COALESCE(o2."clientId", o2."clientPhone") = COALESCE(o."clientId", o."clientPhone")) AS client_total_orders
+      FROM public.orders o
+      WHERE o."scanCount" > 0
+      ORDER BY o."scanCount" DESC, o."lastScannedAt" DESC NULLS LAST
+      LIMIT 10
+    `);
+    if (qrTopQ.rows.length > 0) {
+      line();
+      line('### Top 10 órdenes más consultadas por QR (sin teléfonos)');
+      line('| Orden | Cliente | Estado | Escaneos | Últ. escaneo | Órdenes del cliente |');
+      line('|---:|---|---|---:|---|---:|');
+      for (const r of qrTopQ.rows) {
+        line(`| #${r.orderNumber} | ${r.first_name || '-'} | ${r.status} | ${r.scanCount} | ${r.last_scan_date || '-'} | ${r.client_total_orders} |`);
+      }
+    }
+
+    if (existsQ.rows[0].exists) {
+      line();
+      line(`### Telemetría granular de clientes (\`usage_events\`, últimos ${days} días)`);
+      const qrEventsQ = await client.query(
+        `SELECT event, count(*) AS cnt
+         FROM public.usage_events
+         WHERE event IN ('qr_order_scan','qr_order_not_found','public_order_viewed','public_order_error','public_order_retry_click','public_order_time_spent')
+           AND "createdAt" >= now() - ($1::int || ' days')::interval
+         GROUP BY 1 ORDER BY cnt DESC`,
+        [days],
+      );
+      if (qrEventsQ.rows.length === 0) {
+        line('> Sin eventos granulares de QR aún en esta ventana. Se llenarán automáticamente cuando los clientes escaneen su ticket.');
+      } else {
+        const countsMap = Object.fromEntries(qrEventsQ.rows.map((r) => [r.event, r.cnt]));
+        line(`- **Escaneos exitosos (\`qr_order_scan\`):** ${countsMap.qr_order_scan ?? 0} · **No encontrados (404):** ${countsMap.qr_order_not_found ?? 0}`);
+        line(`- **Vistas portal (\`public_order_viewed\`):** ${countsMap.public_order_viewed ?? 0} · **Errores UI:** ${countsMap.public_order_error ?? 0} · **Reintentos:** ${countsMap.public_order_retry_click ?? 0}`);
+
+        const qrStatsQ = await client.query(
+          `SELECT
+             count(DISTINCT metadata->>'clientId') FILTER (WHERE event = 'qr_order_scan' AND metadata->>'clientId' IS NOT NULL) AS unique_clients,
+             count(DISTINCT "sessionId") FILTER (WHERE event = 'public_order_viewed' AND "sessionId" IS NOT NULL) AS unique_sessions,
+             round(avg((metadata->>'daysSinceIntake')::numeric) FILTER (WHERE event = 'qr_order_scan' AND metadata->>'daysSinceIntake' ~ '^-?\\d+$'), 1) AS avg_days_since_intake,
+             round(avg((metadata->>'daysUntilDelivery')::numeric) FILTER (WHERE event = 'qr_order_scan' AND metadata->>'daysUntilDelivery' ~ '^-?\\d+$'), 1) AS avg_days_until_delivery,
+             round(avg("durationMs") FILTER (WHERE event = 'public_order_time_spent') / 1000.0, 1) AS avg_read_seconds
+           FROM public.usage_events
+           WHERE "createdAt" >= now() - ($1::int || ' days')::interval`,
+          [days],
+        );
+        const qs = qrStatsQ.rows[0];
+        line(`- **Clientes únicos (API):** ${qs.unique_clients} · **Sesiones únicas (Web):** ${qs.unique_sessions}`);
+        line(`- **Días promedio desde ingreso:** ${qs.avg_days_since_intake ?? 'N/A'} · **Días promedio hasta entrega:** ${qs.avg_days_until_delivery ?? 'N/A'} · **Tiempo lectura promedio:** ${qs.avg_read_seconds ?? 'N/A'}s`);
+
+        const srcQ = await client.query(
+          `SELECT COALESCE(metadata->>'src', 'direct') AS src, count(*) AS cnt
+           FROM public.usage_events
+           WHERE event = 'qr_order_scan' AND "createdAt" >= now() - ($1::int || ' days')::interval
+           GROUP BY 1 ORDER BY cnt DESC`,
+          [days],
+        );
+        if (srcQ.rows.length > 0) {
+          line(`- **Origen:** ${srcQ.rows.map((r) => `${r.src} (${r.cnt})`).join(' · ')}`);
+        }
+
+        const qrStatusQ = await client.query(
+          `SELECT COALESCE(metadata->>'status', 'unknown') AS status, count(*) AS cnt
+           FROM public.usage_events
+           WHERE event = 'qr_order_scan' AND "createdAt" >= now() - ($1::int || ' days')::interval
+           GROUP BY 1 ORDER BY cnt DESC`,
+          [days],
+        );
+        if (qrStatusQ.rows.length > 0) {
+          line(`- **Estado al escanear:** ${qrStatusQ.rows.map((r) => `${r.status} (${r.cnt})`).join(' · ')}`);
+        }
+
+        const qrDevQ = await client.query(
+          `SELECT COALESCE("deviceType", 'unknown') AS device, count(*) AS cnt
+           FROM public.usage_events
+           WHERE actor = 'client' AND event IN ('qr_order_scan', 'public_order_viewed')
+             AND "createdAt" >= now() - ($1::int || ' days')::interval
+           GROUP BY 1 ORDER BY cnt DESC`,
+          [days],
+        );
+        if (qrDevQ.rows.length > 0) {
+          line(`- **Dispositivos de clientes:** ${qrDevQ.rows.map((r) => `${r.device} (${r.cnt})`).join(' · ')}`);
+        }
+
+        const recentQrQ = await client.query(
+          `SELECT to_char(u."createdAt" AT TIME ZONE 'America/Argentina/Buenos_Aires', 'YYYY-MM-DD HH24:MI') AS dt,
+                  u.metadata->>'orderNumber' AS order_number,
+                  COALESCE(split_part(trim(o."clientName"), ' ', 1), '-') AS first_name,
+                  COALESCE(u.metadata->>'status', '-') AS status,
+                  COALESCE(u.metadata->>'src', 'direct') AS src,
+                  COALESCE(u."deviceType", 'unknown') AS device
+           FROM public.usage_events u
+           LEFT JOIN public.orders o ON o."orderNumber"::text = u.metadata->>'orderNumber'
+           WHERE u.event = 'qr_order_scan' AND u."createdAt" >= now() - ($1::int || ' days')::interval
+           ORDER BY u."createdAt" DESC
+           LIMIT 15`,
+          [days],
+        );
+        if (recentQrQ.rows.length > 0) {
+          line();
+          line('#### Escaneos recientes (hora Argentina, sin teléfonos)');
+          line('| Fecha/Hora | Orden | Cliente | Estado | Origen | Dispositivo |');
+          line('|---|---:|---|---|---|---|');
+          for (const r of recentQrQ.rows) {
+            line(`| ${r.dt} | #${r.order_number ?? '-'} | ${r.first_name} | ${r.status} | ${r.src} | ${r.device} |`);
+          }
+        }
+      }
+    }
+
     await client.query('COMMIT');
   } catch (err) {
     try { await client.query('ROLLBACK'); } catch {}

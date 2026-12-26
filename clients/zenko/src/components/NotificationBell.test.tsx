@@ -117,4 +117,30 @@ describe('NotificationBell', () => {
     fireEvent.mouseDown(document.body);
     expect(screen.queryByTestId('notification-dropdown')).not.toBeInTheDocument();
   });
+
+  it('pauses polling when tab is hidden and refreshes when visible again', async () => {
+    vi.useFakeTimers();
+    const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden');
+    let isHidden = true;
+    Object.defineProperty(document, 'hidden', { get: () => isHidden, configurable: true });
+
+    try {
+      await act(async () => { render(<NotificationBell clientId="all" pollInterval={1000} />); });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      await act(async () => { vi.advanceTimersByTime(3000); });
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+
+      isHidden = false;
+      await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      if (originalHidden) {
+        Object.defineProperty(document, 'hidden', originalHidden);
+      } else {
+        Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+      }
+      vi.useRealTimers();
+    }
+  });
 });

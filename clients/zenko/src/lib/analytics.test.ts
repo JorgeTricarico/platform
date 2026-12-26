@@ -137,4 +137,9 @@ describe('analytics', () => {
     trackEvent('ignored_event');
     expect(__getAnalyticsQueueForTests()).toHaveLength(0);
   });
+
+  it('includes rounded durationMs when provided', () => {
+    trackEvent('public_order_time_spent', { feature: 'public_status', actor: 'client', durationMs: 4321.7 });
+    expect(__getAnalyticsQueueForTests()[0].durationMs).toBe(4322);
+  });
 });

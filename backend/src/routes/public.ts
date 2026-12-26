@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../db.js';
 import { asyncHandler, NotFoundError } from '../middleware/errorHandler.js';
+import { enqueueUsageEvent, detectDeviceType } from '../middleware/usageTracker.js';
 
 const router = Router();
 
@@ -11,11 +12,24 @@ interface OrderItemSummaryInput {
   price: number;
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 function summarizeItems(items: OrderItemSummaryInput[] = []) {
   const garmentName = items.map((i) => i.garmentName).filter(Boolean).join(', ') || 'Prenda';
   const repairType = Array.from(new Set(items.map((i) => i.repairType).filter(Boolean))).join(', ') || 'Arreglo';
   const price = items.reduce((sum, i) => sum + Number(i.price || 0), 0);
   return { garmentName, repairType, price };
+}
+
+function diffIsoDates(fromDate: string | null | undefined, toDate: string | null | undefined): number | null {
+  if (!fromDate || !toDate) return null;
+  const from = fromDate.slice(0, 10);
+  const to = toDate.slice(0, 10);
+  if (!ISO_DATE_RE.test(from) || !ISO_DATE_RE.test(to)) return null;
+  const fromMs = Date.parse(`${from}T12:00:00Z`);
+  const toMs = Date.parse(`${to}T12:00:00Z`);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return null;
+  return Math.round((toMs - fromMs) / 86_400_000);
 }
 
 /**
@@ -24,16 +38,25 @@ function summarizeItems(items: OrderItemSummaryInput[] = []) {
  */
 router.get('/zenco/order/:id', asyncHandler(async (req, res) => {
   const id = req.params.id as string;
+  const rawSrc = typeof req.query.src === 'string' ? req.query.src.trim().slice(0, 30) : '';
+  const src = rawSrc || 'direct';
+  const deviceType = detectDeviceType(req.headers?.['user-agent']);
 
   let order;
   const numericId = Number(id);
-  if (!isNaN(numericId) && Number.isInteger(numericId)) {
+  const queryType = !isNaN(numericId) && Number.isInteger(numericId)
+    ? 'numeric'
+    : id.length > 10
+      ? 'uuid'
+      : 'short';
+
+  if (queryType === 'numeric') {
     // Busqueda por orderNumber (numerico legible)
     order = await prisma.order.findUnique({
       where: { orderNumber: numericId },
       include: { items: true },
     });
-  } else if (id.length > 10) {
+  } else if (queryType === 'uuid') {
     // Busqueda por UUID completo
     order = await prisma.order.findUnique({
       where: { id },
@@ -50,6 +73,16 @@ router.get('/zenco/order/:id', asyncHandler(async (req, res) => {
   }
 
   if (!order) {
+    enqueueUsageEvent({
+      business: 'zenco',
+      source: 'api',
+      actor: 'client',
+      event: 'qr_order_not_found',
+      feature: 'public_status',
+      statusCode: 404,
+      deviceType,
+      metadata: { queryType, src },
+    });
     throw new NotFoundError('No encontramos ningun pedido con ese codigo.');
   }
 
@@ -110,6 +143,29 @@ router.get('/zenco/order/:id', asyncHandler(async (req, res) => {
 
   const orderItems = order.items ?? [];
   const summary = summarizeItems(orderItems);
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  enqueueUsageEvent({
+    business: 'zenco',
+    source: 'api',
+    actor: 'client',
+    event: 'qr_order_scan',
+    feature: 'public_status',
+    statusCode: 200,
+    deviceType,
+    metadata: {
+      orderNumber: order.orderNumber,
+      orderId: order.id,
+      clientId: order.clientId ?? null,
+      status: order.status,
+      scanNumber: (order.scanCount ?? 0) + 1,
+      src,
+      itemsCount: orderItems.length,
+      hasRemainingBalance: summary.price - Number(order.deposit || 0) > 0,
+      daysSinceIntake: diffIsoDates(order.intakeDate, todayIso),
+      daysUntilDelivery: diffIsoDates(todayIso, order.deliveryDate),
+    },
+  });
 
   // Devolvemos solo informacion no sensible para el cliente
   res.json({

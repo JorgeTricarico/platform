@@ -10,7 +10,7 @@ interface NotificationBellProps {
   pollInterval?: number;
 }
 
-export default function NotificationBell({ clientId, pollInterval = 30000 }: NotificationBellProps) {
+export default function NotificationBell({ clientId, pollInterval = 120000 }: NotificationBellProps) {
   const [notifications, setNotifications] = useState<DBNotification[]>([]);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -30,8 +30,20 @@ export default function NotificationBell({ clientId, pollInterval = 30000 }: Not
     };
 
     load();
-    const interval = setInterval(load, pollInterval);
-    return () => clearInterval(interval);
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      load();
+    }, pollInterval);
+
+    const onVisibility = () => {
+      if (!document.hidden) load();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [clientId, pollInterval]);
 
   // Close dropdown on outside click

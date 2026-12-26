@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { fetchPublicStatus } from '../services/api';
 import type { PublicStatusResponse } from '../services/api';
 import { Card, CardContent } from '@/components/ui/card';
@@ -50,34 +50,84 @@ export default function PublicStatus() {
   const [order, setOrder] = useState<PublicStatusResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const loadedAtRef = useRef<number | null>(null);
+  const timeLoggedRef = useRef(false);
+  const srcRef = useRef<string>('direct');
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const orderId = params.get('order');
+    const rawSrc = params.get('src');
+    const src = rawSrc || 'direct';
+    srcRef.current = src;
     if (!orderId) {
+      trackEvent('public_order_error', {
+        feature: 'public_status',
+        actor: 'client',
+        metadata: { reason: 'missing_order', src },
+      });
       setError('No se proporcionó un código de orden válido.');
       setLoading(false);
       return;
     }
 
-    fetchPublicStatus(orderId)
+    const request = rawSrc ? fetchPublicStatus(orderId, rawSrc) : fetchPublicStatus(orderId);
+    request
       .then((data) => {
         setOrder(data);
+        loadedAtRef.current = Date.now();
+        timeLoggedRef.current = false;
         trackEvent('public_order_viewed', {
           feature: 'public_status',
           actor: 'client',
           metadata: {
+            orderNumber: data.orderNumber,
             status: data.status,
+            src,
+            itemsCount: data.items?.length ?? 1,
             otherActiveCount: data.otherActiveOrders?.length ?? 0,
+            hasRemainingBalance: (data.price - data.deposit) > 0,
           },
         });
       })
       .catch(err => {
         console.error(err);
+        trackEvent('public_order_error', {
+          feature: 'public_status',
+          actor: 'client',
+          metadata: { reason: 'fetch_failed', src },
+        });
         setError('No pudimos encontrar tu pedido. Por favor, verifica el código en tu ticket.');
       })
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!order) return;
+    const logTimeSpent = () => {
+      if (timeLoggedRef.current || loadedAtRef.current === null) return;
+      timeLoggedRef.current = true;
+      trackEvent('public_order_time_spent', {
+        feature: 'public_status',
+        actor: 'client',
+        durationMs: Math.max(0, Date.now() - loadedAtRef.current),
+        metadata: {
+          orderNumber: order.orderNumber,
+          status: order.status,
+          src: srcRef.current,
+        },
+      });
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') logTimeSpent();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', logTimeSpent);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', logTimeSpent);
+    };
+  }, [order]);
 
   if (loading) {
     return (
@@ -98,7 +148,18 @@ export default function PublicStatus() {
             <span className="text-4xl">🔍</span>
             <h2 className="text-xl font-bold text-foreground">Ups!</h2>
             <p className="text-sm text-muted-foreground">{error || 'No pudimos cargar la información.'}</p>
-            <Button onClick={() => window.location.reload()}>Reintentar</Button>
+            <Button
+              onClick={() => {
+                trackEvent('public_order_retry_click', {
+                  feature: 'public_status',
+                  actor: 'client',
+                  metadata: { src: srcRef.current },
+                });
+                window.location.reload();
+              }}
+            >
+              Reintentar
+            </Button>
           </CardContent>
         </Card>
       </div>

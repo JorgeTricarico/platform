@@ -14,6 +14,7 @@ export type UsageActor = 'staff' | 'client' | 'anonymous';
 export interface TrackEventOptions {
   feature?: string;
   actor?: UsageActor;
+  durationMs?: number;
   metadata?: Record<string, unknown>;
 }
 
@@ -23,6 +24,7 @@ interface AnalyticsPayload {
   actor: UsageActor;
   event: string;
   feature?: string;
+  durationMs?: number;
   userName?: string;
   sessionId: string;
   deviceType: string;
@@ -138,6 +140,7 @@ export function trackEvent(event: string, options: TrackEventOptions = {}): void
     actor: options.actor ?? inferActor(hasToken),
     event: event.slice(0, 200),
     feature: options.feature,
+    durationMs: options.durationMs !== undefined ? Math.max(0, Math.round(options.durationMs)) : undefined,
     userName,
     sessionId: getSessionId(),
     deviceType: detectFrontendDeviceType(),

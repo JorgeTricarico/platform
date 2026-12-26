@@ -3,6 +3,7 @@ import request from 'supertest';
 import express from 'express';
 import { publicRoutes } from '../routes/public.js';
 import '../__tests__/setup.js';
+import { flushUsageBuffer, _resetUsageBufferForTests } from '../middleware/usageTracker.js';
 
 // Access the mock prisma from the mocked module
 import { prisma } from '../db.js';
@@ -12,6 +13,9 @@ const mockPrisma = prisma as unknown as {
     findFirst: ReturnType<typeof vi.fn>;
     findMany: ReturnType<typeof vi.fn>;
     update: ReturnType<typeof vi.fn>;
+  };
+  usageEvent: {
+    createMany: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -26,6 +30,7 @@ const baseOrder = {
   clientPhone: '1165749397',
   clientId: 'client-uuid-1',
   status: 'listo',
+  intakeDate: '2026-05-01',
   deliveryDate: '2026-05-10',
   deposit: 1000,
   scanCount: 5,
@@ -42,6 +47,7 @@ const baseOrder = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  _resetUsageBufferForTests();
 });
 
 describe('GET /api/public/zenco/order/:id', () => {
@@ -222,5 +228,61 @@ describe('GET /api/public/zenco/order/:id', () => {
     expect(res.status).toBe(200);
     expect(res.body.otherActiveOrders).toBeDefined();
     expect(res.body.otherActiveOrders).toHaveLength(0);
+  });
+
+  it('enqueues granular qr_order_scan event without PII on successful scan', async () => {
+    mockPrisma.order.findUnique.mockResolvedValue(baseOrder);
+    mockPrisma.order.update.mockResolvedValue({ ...baseOrder, scanCount: 6 });
+    mockPrisma.order.findMany.mockResolvedValue([]);
+
+    const res = await request(app)
+      .get('/api/public/zenco/order/42?src=ticket')
+      .set('User-Agent', 'Mozilla/5.0 (Linux; Android 13; Mobile)');
+    expect(res.status).toBe(200);
+
+    await flushUsageBuffer();
+    expect(mockPrisma.usageEvent.createMany).toHaveBeenCalledTimes(1);
+    const evt = mockPrisma.usageEvent.createMany.mock.calls[0][0].data[0];
+    expect(evt).toMatchObject({
+      business: 'zenco',
+      source: 'api',
+      actor: 'client',
+      event: 'qr_order_scan',
+      feature: 'public_status',
+      statusCode: 200,
+      deviceType: 'mobile',
+    });
+    expect(evt.metadata).toMatchObject({
+      orderNumber: 42,
+      orderId: 'ord-uuid-123',
+      clientId: 'client-uuid-1',
+      status: 'listo',
+      scanNumber: 6,
+      src: 'ticket',
+      itemsCount: 1,
+      hasRemainingBalance: true,
+    });
+    expect(evt.metadata.clientPhone).toBeUndefined();
+    expect(evt.metadata.clientName).toBeUndefined();
+  });
+
+  it('enqueues qr_order_not_found on 404 scan', async () => {
+    mockPrisma.order.findUnique.mockResolvedValue(null);
+
+    const res = await request(app).get('/api/public/zenco/order/9999?src=ticket');
+    expect(res.status).toBe(404);
+
+    await flushUsageBuffer();
+    expect(mockPrisma.usageEvent.createMany).toHaveBeenCalledTimes(1);
+    const evt = mockPrisma.usageEvent.createMany.mock.calls[0][0].data[0];
+    expect(evt).toMatchObject({
+      business: 'zenco',
+      source: 'api',
+      actor: 'client',
+      event: 'qr_order_not_found',
+      feature: 'public_status',
+      statusCode: 404,
+      metadata: { queryType: 'numeric', src: 'ticket' },
+    });
   });
 });

@@ -154,4 +154,14 @@ describe('PublicStatus', () => {
 
     expect(screen.queryByText('Tus otras prendas en el taller')).not.toBeInTheDocument();
   });
+
+  it('reenvía el parámetro src=ticket a fetchPublicStatus cuando viene en el QR', async () => {
+    setSearch('?view=status&order=42&src=ticket');
+    render(<PublicStatus />);
+
+    await waitFor(() => {
+      expect(fetchPublicStatus).toHaveBeenCalledWith('42', 'ticket');
+    });
+    expect(screen.getByText('Pantalón')).toBeInTheDocument();
+  });
 });
