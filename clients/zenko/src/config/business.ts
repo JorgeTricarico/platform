@@ -108,6 +108,9 @@ const zencoConfig: BusinessConfig = {
     lines.push(`📍 ${zencoConfig.address}`);
     lines.push(`🕒 Lun-Vie: ${zencoConfig.schedule.weekdays}`);
     lines.push(`🕒 Sáb: ${zencoConfig.schedule.saturdays}`);
+    lines.push(``);
+    lines.push(`👜 Recordá traer tu bolsa para retirar.`);
+    lines.push(`📌 Pasados los 90 días sin retirar, si hubo actualización de precios se cobrará con el valor vigente.`);
 
     if (mode === 'long') {
       lines.push(``);

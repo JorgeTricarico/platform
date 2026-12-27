@@ -21,6 +21,12 @@ describe('BUSINESS.whatsappReadyMsg', () => {
       expect(msg).toContain('Lun-Vie');
       expect(msg).toContain('Sáb');
     });
+
+    it('incluye recordatorio de bolsa y aviso de actualización de precios a los 90 días', () => {
+      const msg = BUSINESS.whatsappReadyMsg('Ana', ['campera'], { mode: 'long' });
+      expect(msg).toContain('Recordá traer tu bolsa para retirar.');
+      expect(msg).toContain('Pasados los 90 días sin retirar, si hubo actualización de precios se cobrará con el valor vigente.');
+    });
   });
 
   describe('mode=short (cliente con 2+ entregas previas)', () => {
@@ -35,6 +41,12 @@ describe('BUSINESS.whatsappReadyMsg', () => {
       expect(msg).toContain('*«saco azul»*');
       expect(msg).toContain('Independencia 243, Morón');
       expect(msg).toContain('Lun-Vie');
+    });
+
+    it('incluye recordatorio de bolsa y aviso de actualización de precios a los 90 días', () => {
+      const msg = BUSINESS.whatsappReadyMsg('Ana', ['saco azul'], { mode: 'short' });
+      expect(msg).toContain('Recordá traer tu bolsa para retirar.');
+      expect(msg).toContain('Pasados los 90 días sin retirar, si hubo actualización de precios se cobrará con el valor vigente.');
     });
   });
 
