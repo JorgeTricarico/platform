@@ -57,6 +57,7 @@ export interface DBGarment {
   clientName: string;
   clientPhone: string;
   status: string;
+  statusChangedAt?: string | null;
   intakeDate: string;
   deliveryDate: string;
   deposit?: number;
@@ -103,8 +104,9 @@ export const fetchFinances = async (month?: string): Promise<DBFinance[]> => {
 
 export interface StaleGarment extends DBGarment {}
 
-export const fetchStaleGarments = async (): Promise<StaleGarment[]> => {
-  return cachedFetch<StaleGarment[]>(`${API_URL}/dashboard/stale-garments`);
+export const fetchStaleGarments = async (minDays?: number): Promise<StaleGarment[]> => {
+  const qs = minDays !== undefined ? `?minDays=${encodeURIComponent(String(minDays))}` : '';
+  return cachedFetch<StaleGarment[]>(`${API_URL}/dashboard/stale-garments${qs}`);
 };
 
 export interface CreateOrderPayload {

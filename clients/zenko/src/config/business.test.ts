@@ -68,3 +68,22 @@ describe('BUSINESS.whatsappReadyMsg', () => {
     expect(msg).toContain('Te escribimos de *Zenko*');
   });
 });
+
+describe('BUSINESS.whatsappReminderMsg', () => {
+  it('incluye dirección, horarios, bolsa y aviso estándar para menos de 90 días', () => {
+    const msg = BUSINESS.whatsappReminderMsg('Laura', 'Vestido', { daysWaiting: 30 });
+    expect(msg).toContain('Te escribimos de *Zenko*');
+    expect(msg).toContain('*«Vestido»*');
+    expect(msg).toContain('sigue listo para retirar.');
+    expect(msg).toContain('Independencia 243, Morón');
+    expect(msg).toContain('Recordá traer tu bolsa para retirar.');
+    expect(msg).toContain('Pasados los 90 días sin retirar, si hubo actualización de precios se cobrará con el valor vigente.');
+    expect(msg).not.toContain('Como pasaron más de 90 días');
+  });
+
+  it('destaca más de 90 días cuando daysWaiting >= 90', () => {
+    const msg = BUSINESS.whatsappReminderMsg('Laura', 'Pantalón, Saco', { daysWaiting: 95 });
+    expect(msg).toContain('tus prendas *«Pantalón»*, *«Saco»* siguen listas para retirar (lleva más de 90 días en el taller).');
+    expect(msg).toContain('Como pasaron más de 90 días sin retirar, si hubo actualización de precios se cobrará con el valor vigente.');
+  });
+});

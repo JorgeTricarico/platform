@@ -1,6 +1,7 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import StaleGarmentsWidget from './StaleGarmentsWidget';
+import { BUSINESS } from '../config';
 
 vi.mock('../services/api', () => ({
   fetchStaleGarments: vi.fn(),
@@ -37,11 +38,9 @@ describe('StaleGarmentsWidget', () => {
     await waitFor(() => {
       const link = screen.getByRole('link', { name: 'Avisar' });
       expect(link).toBeInTheDocument();
-      const expectedMsg = `Hola Laura, te recordamos que tu prenda "Vestido" está lista para retirar. ¡Te esperamos! 🧵`;
+      const expectedMsg = BUSINESS.whatsappReminderMsg('Laura', 'Vestido', { daysWaiting: 10 });
       const expectedHref = `whatsapp://send?phone=5491155554444&text=${encodeURIComponent(expectedMsg)}`;
       expect(link).toHaveAttribute('href', expectedHref);
-      // target="_blank" removido — el scheme whatsapp:// abre la app, no una pestana nueva.
-      // El fallback Web se abre programaticamente con window.open desde whatsappLinkProps.
     });
   });
 
@@ -91,5 +90,17 @@ describe('StaleGarmentsWidget', () => {
       const btn = screen.getByRole('button', { name: 'Avisar' });
       expect(btn).toBeDisabled();
     });
+  });
+
+  it('muestra link "Ver listado" y navega a #uncollected', async () => {
+    const fortyDaysAgo = new Date(Date.now() - 40 * 86400000).toISOString().split('T')[0];
+    (fetchStaleGarments as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: '0010', orderNumber: 10, clientName: 'Elena', clientPhone: '1155550000', status: 'listo', intakeDate: '2026-03-01', deliveryDate: fortyDaysAgo, items: [{ id: 'I10', orderId: '0010', garmentName: 'Abrigo', repairType: 'cierre', description: '', price: 5000 }] },
+    ]);
+
+    render(<StaleGarmentsWidget />);
+    const btn = await screen.findByRole('button', { name: /Ver listado \(1\)/i });
+    fireEvent.click(btn);
+    expect(window.location.hash).toBe('#uncollected');
   });
 });

@@ -899,6 +899,28 @@ describe('GET /api/zenco/dashboard/stale-garments', () => {
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(0);
   });
+
+  it('includes items relation and supports minDays query param sorted oldest first', async () => {
+    const fortyDaysAgo = new Date(Date.now() - 40 * 86400000).toISOString().split('T')[0];
+    const twentyDaysAgo = new Date(Date.now() - 20 * 86400000).toISOString().split('T')[0];
+    const ninetyFiveDaysAgo = new Date(Date.now() - 95 * 86400000).toISOString().split('T')[0];
+    mockPrisma.order.findMany.mockResolvedValue([
+      { id: '0010', orderNumber: 10, clientName: 'A', clientPhone: '1', status: 'listo', deliveryDate: fortyDaysAgo, items: [{ garmentName: 'Jean' }] },
+      { id: '0011', orderNumber: 11, clientName: 'B', clientPhone: '2', status: 'listo', deliveryDate: twentyDaysAgo, items: [{ garmentName: 'Camisa' }] },
+      { id: '0012', orderNumber: 12, clientName: 'C', clientPhone: '3', status: 'listo', deliveryDate: ninetyFiveDaysAgo, items: [{ garmentName: 'Saco' }] },
+    ]);
+
+    const res = await request(app)
+      .get('/api/zenco/dashboard/stale-garments?minDays=30')
+      .set('Authorization', authHeader('zenco'));
+    expect(res.status).toBe(200);
+    expect(mockPrisma.order.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { status: 'listo' },
+      include: { items: true },
+    }));
+    expect(res.body.map((g: { id: string }) => g.id)).toEqual(['0012', '0010']);
+    expect(res.body[0].items[0].garmentName).toBe('Saco');
+  });
 });
 
 // --- STATUS CHANGED AT ---

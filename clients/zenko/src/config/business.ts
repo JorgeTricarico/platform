@@ -49,7 +49,7 @@ export interface BusinessConfig {
    *  Por defecto 'long' si no se especifica. */
   whatsappReadyMsg: (clientName: string, items: string[], opts?: { mode?: 'long' | 'short' }) => string;
   /** Message sent via WhatsApp as a reminder for uncollected orders */
-  whatsappReminderMsg: (clientName: string, serviceName: string) => string;
+  whatsappReminderMsg: (clientName: string, serviceName: string, opts?: { daysWaiting?: number }) => string;
   /** Ticket header title (usually the business name in uppercase) */
   ticketTitle: string;
   /** Ticket subtitle line (e.g. "Arreglos de Ropa") */
@@ -119,8 +119,43 @@ const zencoConfig: BusinessConfig = {
 
     return lines.join('\n');
   },
-  whatsappReminderMsg: (clientName: string, serviceName: string) =>
-    `Hola ${clientName}, te recordamos que tu prenda "${serviceName}" está lista para retirar. ¡Te esperamos! 🧵`,
+  whatsappReminderMsg: (_clientName: string, serviceName: string, opts?: { daysWaiting?: number }) => {
+    const days = opts?.daysWaiting ?? 0;
+    const over90 = days >= 90;
+    const items = serviceName
+      ? serviceName.split(',').map(s => s.trim()).filter(Boolean)
+      : [];
+    const lines: string[] = [];
+
+    lines.push(`¡Hola! Te escribimos de *Zenko*, arreglos y confección de ropa.`);
+    lines.push(``);
+
+    const quoted = items.map(i => `*«${i}»*`);
+    const suffix = over90 ? ' (lleva más de 90 días en el taller)' : '';
+    if (quoted.length === 1) {
+      lines.push(`🔔 Te recordamos que tu ${quoted[0]} sigue listo para retirar${suffix}.`);
+    } else if (quoted.length > 1) {
+      lines.push(`🔔 Te recordamos que tus prendas ${quoted.join(', ')} siguen listas para retirar${suffix}.`);
+    } else {
+      lines.push(`🔔 Te recordamos que tu pedido sigue listo para retirar${suffix}.`);
+    }
+
+    lines.push(``);
+    lines.push(`📍 ${zencoConfig.address}`);
+    lines.push(`🕒 Lun-Vie: ${zencoConfig.schedule.weekdays}`);
+    lines.push(`🕒 Sáb: ${zencoConfig.schedule.saturdays}`);
+    lines.push(``);
+    lines.push(`👜 Recordá traer tu bolsa para retirar.`);
+    if (over90) {
+      lines.push(`📌 Como pasaron más de 90 días sin retirar, si hubo actualización de precios se cobrará con el valor vigente.`);
+    } else {
+      lines.push(`📌 Pasados los 90 días sin retirar, si hubo actualización de precios se cobrará con el valor vigente.`);
+    }
+    lines.push(``);
+    lines.push(`¡Te esperamos!`);
+
+    return lines.join('\n');
+  },
   ticketTitle: 'ZENKO',
   ticketSubtitle: 'Arreglos de Ropa',
   ticketFooterLines: [

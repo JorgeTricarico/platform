@@ -47,18 +47,27 @@ router.get('/dashboard', asyncHandler(async (req, res) => {
   res.json({ byStatus, todayDeliveries, upcomingDeliveries, monthlyIncome, monthlyExpenses });
 }));
 
-// Z25: Garments with status 'listo' and not picked up for > 7 days
+// Z25: Garments with status 'listo' and not picked up for > minDays days (default 7)
 // Uses statusChangedAt (when it became 'listo') if available, falls back to deliveryDate
 router.get('/dashboard/stale-garments', asyncHandler(async (req, res) => {
-  const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
+  const rawMinDays = Number(req.query.minDays ?? 7);
+  const minDays = Number.isFinite(rawMinDays) ? Math.min(Math.max(Math.round(rawMinDays), 1), 365) : 7;
+  const cutoff = new Date(Date.now() - minDays * 86400000).toISOString().split('T')[0];
   const allListo = await prisma.order.findMany({
     where: { status: 'listo' },
+    include: { items: true },
     orderBy: { deliveryDate: 'asc' },
   });
-  const garments = allListo.filter((g: { statusChangedAt?: string | null; deliveryDate: string }) => {
-    const referenceDate = g.statusChangedAt ?? g.deliveryDate;
-    return referenceDate < sevenDaysAgo;
-  });
+  const garments = allListo
+    .filter((g: { statusChangedAt?: string | null; deliveryDate: string }) => {
+      const referenceDate = (g.statusChangedAt ?? g.deliveryDate).slice(0, 10);
+      return referenceDate < cutoff;
+    })
+    .sort((a: { statusChangedAt?: string | null; deliveryDate: string }, b: { statusChangedAt?: string | null; deliveryDate: string }) => {
+      const refA = (a.statusChangedAt ?? a.deliveryDate).slice(0, 10);
+      const refB = (b.statusChangedAt ?? b.deliveryDate).slice(0, 10);
+      return refA.localeCompare(refB);
+    });
   res.json(garments);
 }));
 

@@ -16,12 +16,14 @@ import {
   Plus,
   X,
   BellRing,
+  Clock,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Garments = lazy(() => import('./pages/Garments'));
+const Uncollected = lazy(() => import('./pages/Uncollected'));
 const Finances = lazy(() => import('./pages/Finances'));
 const Clients = lazy(() => import('./pages/Clients'));
 const ChatDemo = lazy(() => import('./pages/ChatDemo'));
@@ -52,8 +54,8 @@ function AuthGate() {
   return <AppContent />;
 }
 
-type Tab = 'dashboard' | 'garments' | 'finances' | 'clients' | 'chat' | 'qr' | 'notifications';
-const VALID_TABS: Tab[] = ['dashboard', 'garments', 'finances', 'clients', 'chat', 'qr', 'notifications'];
+type Tab = 'dashboard' | 'garments' | 'uncollected' | 'finances' | 'clients' | 'chat' | 'qr' | 'notifications';
+const VALID_TABS: Tab[] = ['dashboard', 'garments', 'uncollected', 'finances', 'clients', 'chat', 'qr', 'notifications'];
 
 function readTabFromHash(): Tab {
   const hash = window.location.hash.replace('#', '');
@@ -63,6 +65,7 @@ function readTabFromHash(): Tab {
 const NAV_ITEMS: { id: Tab; label: string; Icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'dashboard',     label: 'Dashboard',         Icon: LayoutDashboard },
   { id: 'garments',      label: 'Ordenes',           Icon: Shirt },
+  { id: 'uncollected',   label: 'Sin Retirar',       Icon: Clock },
   { id: 'finances',      label: 'Finanzas',          Icon: DollarSign },
   { id: 'clients',       label: 'Clientes',          Icon: Users },
   { id: 'notifications', label: 'Avisos a Clientes', Icon: BellRing },
@@ -316,6 +319,7 @@ function AppContent() {
             <Suspense fallback={<div className="flex items-center justify-center min-h-60 text-muted-foreground">Cargando...</div>}>
               {activeTab === 'dashboard' && <Dashboard />}
               {activeTab === 'garments' && <Garments externalSearch={globalSearch} createTrigger={createTrigger} />}
+              {activeTab === 'uncollected' && <Uncollected />}
               {activeTab === 'finances' && <Finances />}
               {activeTab === 'clients' && <Clients />}
               {activeTab === 'notifications' && <ClientNotifications />}
