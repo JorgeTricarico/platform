@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { whatsappLinkProps } from '../lib/phone';
+import { trackEvent } from '../lib/analytics';
 import { getDaysWaiting, getUrgencyTier } from '../lib/reminders';
 import { MessageCircle, ArrowRight } from 'lucide-react';
 
@@ -62,7 +63,13 @@ export default function StaleGarmentsWidget() {
           <Button
             variant="outline"
             size="sm"
-            onClick={() => { window.location.hash = 'uncollected'; }}
+            onClick={() => {
+              trackEvent('stale_widget_open_full', {
+                feature: 'dashboard',
+                metadata: { totalCount: enriched.length, over30, over90 },
+              });
+              window.location.hash = 'uncollected';
+            }}
           >
             Ver listado ({enriched.length})
             <ArrowRight className="w-3.5 h-3.5" />
@@ -100,7 +107,14 @@ export default function StaleGarmentsWidget() {
                     </Badge>
                     {linkProps.href ? (
                       <a
-                        {...linkProps}
+                        href={linkProps.href}
+                        onClick={() => {
+                          trackEvent('stale_widget_whatsapp_click', {
+                            feature: 'dashboard',
+                            metadata: { daysWaiting: days, tier },
+                          });
+                          linkProps.onClick?.();
+                        }}
                         className={cn(buttonVariants({ variant: 'success', size: 'sm' }))}
                       >
                         <MessageCircle className="w-3 h-3" />

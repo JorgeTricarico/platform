@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchStaleGarments, updateGarmentStatus, orderTotal, type StaleGarment } from '../services/api';
 import { BUSINESS } from '../config';
 import { useToast } from '../components/ToastContext';
@@ -90,16 +90,44 @@ export default function Uncollected() {
     });
   }, [enriched, minDays, hideRemindedToday, remindedMap, search]);
 
-  const handleMarkReminded = (orderId: string, daysWaiting: number) => {
+  const filteredLengthRef = useRef(0);
+  filteredLengthRef.current = filtered.length;
+
+  useEffect(() => {
+    if (search.trim().length < 2) return;
+    const timer = setTimeout(() => {
+      trackEvent('uncollected_search_used', {
+        feature: 'uncollected',
+        metadata: { resultsCount: filteredLengthRef.current },
+      });
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const handleMarkReminded = (
+    orderId: string,
+    daysWaiting: number,
+    isResend: boolean,
+    hasRemainingBalance: boolean
+  ) => {
     markOrderRemindedToday(orderId);
     setRemindedMap(getRemindedTodayMap());
     trackEvent('reminder_whatsapp_click', {
       feature: 'uncollected',
-      metadata: { daysWaiting },
+      metadata: {
+        daysWaiting,
+        tier: getUrgencyTier(daysWaiting),
+        isResend,
+        hasRemainingBalance,
+      },
     });
   };
 
-  const handleMarkDelivered = async (g: StaleGarment, daysWaiting: number) => {
+  const handleMarkDelivered = async (
+    g: StaleGarment,
+    daysWaiting: number,
+    wasRemindedToday: boolean
+  ) => {
     setDeliveringId(g.id);
     try {
       await updateGarmentStatus(g.id, 'entregado');
@@ -107,7 +135,11 @@ export default function Uncollected() {
       toast.success(`ORD-${String(g.orderNumber).padStart(6, '0')} marcado como entregado`);
       trackEvent('uncollected_mark_delivered', {
         feature: 'uncollected',
-        metadata: { daysWaiting },
+        metadata: {
+          daysWaiting,
+          tier: getUrgencyTier(daysWaiting),
+          wasRemindedToday,
+        },
       });
     } catch {
       toast.error('No se pudo actualizar el estado');
@@ -149,7 +181,13 @@ export default function Uncollected() {
             <button
               key={f.days}
               type="button"
-              onClick={() => setMinDays(f.days)}
+              onClick={() => {
+                setMinDays(f.days);
+                trackEvent('uncollected_filter_click', {
+                  feature: 'uncollected',
+                  metadata: { minDays: f.days, count: counts[f.days] },
+                });
+              }}
               className={cn(
                 'text-left rounded-xl border p-4 transition-all cursor-pointer',
                 isActive
@@ -195,7 +233,14 @@ export default function Uncollected() {
             <input
               type="checkbox"
               checked={hideRemindedToday}
-              onChange={(e) => setHideRemindedToday(e.target.checked)}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                setHideRemindedToday(enabled);
+                trackEvent('uncollected_hide_reminded_toggle', {
+                  feature: 'uncollected',
+                  metadata: { enabled },
+                });
+              }}
               className="rounded border-border accent-primary h-4 w-4"
             />
             Ocultar recordados hoy
@@ -286,7 +331,7 @@ export default function Uncollected() {
                         <a
                           href={linkProps.href}
                           onClick={() => {
-                            handleMarkReminded(g.id, daysWaiting);
+                            handleMarkReminded(g.id, daysWaiting, remindedToday, remaining > 0);
                             linkProps.onClick?.();
                           }}
                           className={cn(buttonVariants({ variant: 'success', size: 'sm' }), 'no-underline flex-1 md:flex-none')}
@@ -310,7 +355,7 @@ export default function Uncollected() {
                         variant="outline"
                         size="sm"
                         disabled={deliveringId === g.id}
-                        onClick={() => handleMarkDelivered(g, daysWaiting)}
+                        onClick={() => handleMarkDelivered(g, daysWaiting, remindedToday)}
                         className="flex-1 md:flex-none"
                       >
                         <CheckCheck className="w-4 h-4" />

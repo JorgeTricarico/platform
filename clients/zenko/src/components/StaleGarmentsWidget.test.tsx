@@ -7,7 +7,12 @@ vi.mock('../services/api', () => ({
   fetchStaleGarments: vi.fn(),
 }));
 
+vi.mock('../lib/analytics', () => ({
+  trackEvent: vi.fn(),
+}));
+
 import { fetchStaleGarments } from '../services/api';
+import { trackEvent } from '../lib/analytics';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -92,7 +97,7 @@ describe('StaleGarmentsWidget', () => {
     });
   });
 
-  it('muestra link "Ver listado" y navega a #uncollected', async () => {
+  it('muestra link "Ver listado" y navega a #uncollected registrando métrica', async () => {
     const fortyDaysAgo = new Date(Date.now() - 40 * 86400000).toISOString().split('T')[0];
     (fetchStaleGarments as ReturnType<typeof vi.fn>).mockResolvedValue([
       { id: '0010', orderNumber: 10, clientName: 'Elena', clientPhone: '1155550000', status: 'listo', intakeDate: '2026-03-01', deliveryDate: fortyDaysAgo, items: [{ id: 'I10', orderId: '0010', garmentName: 'Abrigo', repairType: 'cierre', description: '', price: 5000 }] },
@@ -102,5 +107,24 @@ describe('StaleGarmentsWidget', () => {
     const btn = await screen.findByRole('button', { name: /Ver listado \(1\)/i });
     fireEvent.click(btn);
     expect(window.location.hash).toBe('#uncollected');
+    expect(trackEvent).toHaveBeenCalledWith('stale_widget_open_full', {
+      feature: 'dashboard',
+      metadata: { totalCount: 1, over30: 1, over90: 0 },
+    });
+  });
+
+  it('registra métrica al clickear "Avisar" en el widget', async () => {
+    const fortyDaysAgo = new Date(Date.now() - 40 * 86400000).toISOString().split('T')[0];
+    (fetchStaleGarments as ReturnType<typeof vi.fn>).mockResolvedValue([
+      { id: '0011', orderNumber: 11, clientName: 'Paula', clientPhone: '5491155550000', status: 'listo', intakeDate: '2026-03-01', deliveryDate: fortyDaysAgo, items: [{ id: 'I11', orderId: '0011', garmentName: 'Tapado', repairType: 'ruedo', description: '', price: 5000 }] },
+    ]);
+
+    render(<StaleGarmentsWidget />);
+    const link = await screen.findByRole('link', { name: 'Avisar' });
+    fireEvent.click(link);
+    expect(trackEvent).toHaveBeenCalledWith('stale_widget_whatsapp_click', {
+      feature: 'dashboard',
+      metadata: { daysWaiting: 40, tier: 'urgent' },
+    });
   });
 });

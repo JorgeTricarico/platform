@@ -19,6 +19,7 @@ const KNOWN_ZENKO_FEATURES = [
   'garment_photos',
   'chat_ai',
   'public_status',
+  'uncollected',
 ];
 
 function loadDatabaseUrl() {
@@ -454,6 +455,120 @@ async function run() {
           line('|---|---:|---|---|---|---|');
           for (const r of recentQrQ.rows) {
             line(`| ${r.dt} | #${r.order_number ?? '-'} | ${r.first_name} | ${r.status} | ${r.src} | ${r.device} |`);
+          }
+        }
+      }
+
+      // ─── SECCIÓN 4: ADOPCIÓN DE "SIN RETIRAR" Y RECORDATORIOS (ANA) ───
+      line();
+      line(`## 4. Adopción de "Sin Retirar" y Recordatorios (Ana, últimos ${days} días)`);
+
+      const uncollectedEventsQ = await client.query(
+        `SELECT event, count(*) AS cnt
+         FROM public.usage_events
+         WHERE event IN (
+           'page_view',
+           'stale_widget_open_full',
+           'stale_widget_whatsapp_click',
+           'uncollected_filter_click',
+           'uncollected_hide_reminded_toggle',
+           'uncollected_search_used',
+           'reminder_whatsapp_click',
+           'uncollected_mark_delivered',
+           'qr_mode_select',
+           'qr_scan_reminder',
+           'qr_reminder_whatsapp_click'
+         )
+           AND (
+             event <> 'page_view' OR feature = 'uncollected'
+           )
+           AND (
+             event <> 'qr_mode_select' OR metadata->>'mode' = 'recordar'
+           )
+           AND "createdAt" >= now() - ($1::int || ' days')::interval
+         GROUP BY 1 ORDER BY cnt DESC`,
+        [days],
+      );
+
+      if (uncollectedEventsQ.rows.length === 0) {
+        line('> Sin eventos registrados aún en "Sin Retirar" ni recordatorios en esta ventana. Se llenarán automáticamente cuando Ana use la sección, el widget o el modo Recordar del escáner QR.');
+      } else {
+        const uMap = Object.fromEntries(uncollectedEventsQ.rows.map((r) => [r.event, Number(r.cnt)]));
+
+        line();
+        line('### Navegación e interacción');
+        line(`- **Visitas a "Sin Retirar" (\`page_view\`):** ${uMap.page_view ?? 0}`);
+        line(`- **Accesos desde Dashboard (\`stale_widget_open_full\`):** ${uMap.stale_widget_open_full ?? 0}`);
+        line(`- **Búsquedas usadas (\`uncollected_search_used\`):** ${uMap.uncollected_search_used ?? 0}`);
+        line(`- **Toggle "Ocultar recordados hoy" (\`uncollected_hide_reminded_toggle\`):** ${uMap.uncollected_hide_reminded_toggle ?? 0}`);
+
+        const filterQ = await client.query(
+          `SELECT COALESCE(metadata->>'minDays', '-') AS min_days, count(*) AS cnt
+           FROM public.usage_events
+           WHERE event = 'uncollected_filter_click'
+             AND "createdAt" >= now() - ($1::int || ' days')::interval
+           GROUP BY 1 ORDER BY (CASE WHEN metadata->>'minDays' ~ '^\\d+$' THEN (metadata->>'minDays')::int ELSE 9999 END)`,
+          [days],
+        );
+        if (filterQ.rows.length > 0) {
+          line(`- **Filtros por antigüedad:** ${filterQ.rows.map((r) => `+${r.min_days}d (${r.cnt})`).join(' · ')}`);
+        }
+
+        const remTierQ = await client.query(
+          `SELECT COALESCE(metadata->>'tier', 'sin_tier') AS tier,
+                  count(*) AS total,
+                  count(*) FILTER (WHERE metadata->>'isResend' = 'true') AS resends,
+                  count(*) FILTER (WHERE metadata->>'hasRemainingBalance' = 'true') AS with_balance
+           FROM public.usage_events
+           WHERE event = 'reminder_whatsapp_click'
+             AND "createdAt" >= now() - ($1::int || ' days')::interval
+           GROUP BY 1 ORDER BY total DESC`,
+          [days],
+        );
+
+        const widgetTierQ = await client.query(
+          `SELECT COALESCE(metadata->>'tier', 'sin_tier') AS tier, count(*) AS cnt
+           FROM public.usage_events
+           WHERE event = 'stale_widget_whatsapp_click'
+             AND "createdAt" >= now() - ($1::int || ' days')::interval
+           GROUP BY 1 ORDER BY cnt DESC`,
+          [days],
+        );
+
+        const delivTierQ = await client.query(
+          `SELECT COALESCE(metadata->>'tier', 'sin_tier') AS tier,
+                  count(*) AS total,
+                  count(*) FILTER (WHERE metadata->>'wasRemindedToday' = 'true') AS reminded_same_day
+           FROM public.usage_events
+           WHERE event = 'uncollected_mark_delivered'
+             AND "createdAt" >= now() - ($1::int || ' days')::interval
+           GROUP BY 1 ORDER BY total DESC`,
+          [days],
+        );
+
+        const totalReminders =
+          (uMap.reminder_whatsapp_click ?? 0) +
+          (uMap.stale_widget_whatsapp_click ?? 0) +
+          (uMap.qr_reminder_whatsapp_click ?? 0);
+
+        line();
+        line('### Embudo de recordatorios enviados');
+        line(`- **Total recordatorios por WhatsApp (3 canales):** ${totalReminders}`);
+        line(`- **Desde "Sin Retirar":** ${uMap.reminder_whatsapp_click ?? 0}`);
+        if (remTierQ.rows.length > 0) {
+          for (const r of remTierQ.rows) {
+            line(`  - Tramo \`${r.tier}\`: ${r.total} (reenvíos: ${r.resends} · con saldo pendiente: ${r.with_balance})`);
+          }
+        }
+        line(`- **Desde Dashboard (widget):** ${uMap.stale_widget_whatsapp_click ?? 0}${widgetTierQ.rows.length ? ` (${widgetTierQ.rows.map((r) => `${r.tier}: ${r.cnt}`).join(', ')})` : ''}`);
+        line(`- **Desde Escáner QR (modo "Recordar"):** ${uMap.qr_mode_select ?? 0} activaciones → ${uMap.qr_scan_reminder ?? 0} escaneos → ${uMap.qr_reminder_whatsapp_click ?? 0} clics WhatsApp`);
+
+        line();
+        line('### Depuración de prendas viejas ("Ya retiró")');
+        line(`- **Total marcadas como entregadas desde "Sin Retirar":** ${uMap.uncollected_mark_delivered ?? 0}`);
+        if (delivTierQ.rows.length > 0) {
+          for (const r of delivTierQ.rows) {
+            line(`  - Tramo \`${r.tier}\`: ${r.total} (recordadas ese mismo día: ${r.reminded_same_day})`);
           }
         }
       }

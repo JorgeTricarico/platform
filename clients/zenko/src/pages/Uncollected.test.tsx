@@ -11,7 +11,12 @@ vi.mock('../services/api', () => ({
     (g.items ?? []).reduce((s: number, i: { price: number }) => s + Number(i.price || 0), 0),
 }));
 
+vi.mock('../lib/analytics', () => ({
+  trackEvent: vi.fn(),
+}));
+
 import { fetchStaleGarments, updateGarmentStatus } from '../services/api';
+import { trackEvent } from '../lib/analytics';
 
 const daysAgoIso = (days: number) => {
   const d = new Date();
@@ -127,5 +132,48 @@ describe('Uncollected page', () => {
     expect(screen.getByText('Martín Gómez')).toBeInTheDocument();
     expect(screen.queryByText('Lucía Fernández')).not.toBeInTheDocument();
     expect(screen.queryByText('Silvia Castro')).not.toBeInTheDocument();
+  });
+
+  it('registra métricas de filtro, ocultar recordados, recordatorio y entrega sin PII', async () => {
+    render(<ToastProvider><Uncollected /></ToastProvider>);
+    await waitFor(() => expect(screen.getByText('Silvia Castro')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /\+90 días/i }));
+    expect(trackEvent).toHaveBeenCalledWith('uncollected_filter_click', {
+      feature: 'uncollected',
+      metadata: { minDays: 90, count: 1 },
+    });
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Ocultar recordados hoy/i }));
+    expect(trackEvent).toHaveBeenCalledWith('uncollected_hide_reminded_toggle', {
+      feature: 'uncollected',
+      metadata: { enabled: true },
+    });
+
+    const remindLink = screen.getByRole('link', { name: /Recordar/i });
+    fireEvent.click(remindLink);
+    expect(trackEvent).toHaveBeenCalledWith('reminder_whatsapp_click', {
+      feature: 'uncollected',
+      metadata: {
+        daysWaiting: 105,
+        tier: 'critical',
+        isResend: false,
+        hasRemainingBalance: true,
+      },
+    });
+
+    // Al activar "Ocultar recordados hoy", desactivamos para volver a ver la orden y marcarla entregada
+    fireEvent.click(screen.getByRole('checkbox', { name: /Ocultar recordados hoy/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Ya retiró/i }));
+    await waitFor(() => {
+      expect(trackEvent).toHaveBeenCalledWith('uncollected_mark_delivered', {
+        feature: 'uncollected',
+        metadata: {
+          daysWaiting: 105,
+          tier: 'critical',
+          wasRemindedToday: true,
+        },
+      });
+    });
   });
 });

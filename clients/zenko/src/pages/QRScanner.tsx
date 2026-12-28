@@ -9,7 +9,7 @@ import type { DBGarment } from '../services/api';
 import { useToast } from '../components/ToastContext';
 import { BUSINESS } from '../config/business';
 import { reconcilePendingNotifications } from '../lib/reconcilePending';
-import { getDaysWaiting, markOrderRemindedToday } from '../lib/reminders';
+import { getDaysWaiting, getUrgencyTier, markOrderRemindedToday } from '../lib/reminders';
 
 type ScanMode = 'en_proceso' | 'listo' | 'entregado' | 'recordar';
 
@@ -525,6 +525,10 @@ export default function QRScanner() {
                     onClick={(e) => {
                       e.stopPropagation();
                       markOrderRemindedToday(alert.garment.id);
+                      trackEvent('qr_reminder_whatsapp_click', {
+                        feature: 'qr_scanner',
+                        metadata: { daysWaiting, tier: getUrgencyTier(daysWaiting) },
+                      });
                       linkProps.onClick?.();
                     }}
                     className="flex items-center justify-center gap-2 w-full rounded-xl bg-[#25D366] hover:bg-[#1ebe5a] text-white font-semibold py-2.5 text-sm transition-colors"
@@ -641,7 +645,13 @@ export default function QRScanner() {
             return (
               <button
                 key={key}
-                onClick={() => setMode(key)}
+                onClick={() => {
+                  setMode(key);
+                  trackEvent('qr_mode_select', {
+                    feature: 'qr_scanner',
+                    metadata: { mode: key },
+                  });
+                }}
                 className={cn(
                   'flex flex-col lg:flex-row items-center gap-1.5 lg:gap-3 px-2 lg:px-4 py-3 rounded-xl border-2 text-xs lg:text-sm font-semibold transition-all duration-150',
                   isActive ? cfg.active : `border-border bg-card ${cfg.color} hover:border-current`
