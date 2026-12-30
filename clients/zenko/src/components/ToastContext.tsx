@@ -4,17 +4,28 @@ import { cn } from '@/lib/utils';
 
 type ToastType = 'success' | 'error' | 'info';
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
+export interface ToastOptions {
+  duration?: number;
+  action?: ToastAction;
+}
+
 interface Toast {
   id: string;
   type: ToastType;
   message: string;
   duration: number;
+  action?: ToastAction;
 }
 
 interface ToastContextValue {
-  success: (message: string) => void;
-  error: (message: string) => void;
-  info: (message: string) => void;
+  success: (message: string, options?: ToastOptions) => void;
+  error: (message: string, options?: ToastOptions) => void;
+  info: (message: string, options?: ToastOptions) => void;
 }
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -40,6 +51,18 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: (id: string)
       role="alert"
     >
       <span className="flex-1 leading-snug">{toast.message}</span>
+      {toast.action && (
+        <button
+          type="button"
+          onClick={() => {
+            toast.action!.onClick();
+            onDismiss(toast.id);
+          }}
+          className="px-2.5 py-1 rounded-md text-xs font-semibold border border-current/25 bg-black/5 hover:bg-black/10 dark:bg-white/15 dark:hover:bg-white/25 transition-colors shrink-0 cursor-pointer"
+        >
+          {toast.action.label}
+        </button>
+      )}
       <button
         onClick={() => onDismiss(toast.id)}
         aria-label="Cerrar"
@@ -58,16 +81,16 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     setToasts(prev => prev.filter(t => t.id !== id));
   }, []);
 
-  const addToast = useCallback((type: ToastType, message: string) => {
-    const duration = type === 'error' ? 6000 : 4000;
+  const addToast = useCallback((type: ToastType, message: string, options?: ToastOptions) => {
+    const duration = options?.duration ?? (type === 'error' ? 6000 : 4000);
     const id = Date.now().toString() + Math.random().toString(36).slice(2);
-    setToasts(prev => [...prev, { id, type, message, duration }]);
+    setToasts(prev => [...prev, { id, type, message, duration, action: options?.action }]);
   }, []);
 
   const value: ToastContextValue = {
-    success: useCallback((msg: string) => addToast('success', msg), [addToast]),
-    error: useCallback((msg: string) => addToast('error', msg), [addToast]),
-    info: useCallback((msg: string) => addToast('info', msg), [addToast]),
+    success: useCallback((msg: string, options?: ToastOptions) => addToast('success', msg, options), [addToast]),
+    error: useCallback((msg: string, options?: ToastOptions) => addToast('error', msg, options), [addToast]),
+    info: useCallback((msg: string, options?: ToastOptions) => addToast('info', msg, options), [addToast]),
   };
 
   return (

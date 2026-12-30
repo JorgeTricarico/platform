@@ -3,7 +3,7 @@ import { fetchGarments, createGarment, updateGarment, deleteGarment, uploadGarme
 import type { DBGarment } from '../services/api';
 import { useToast } from '../components/ToastContext';
 import { BUSINESS } from '../config';
-import GarmentModal, { EMPTY_FORM } from '../components/GarmentModal';
+import GarmentModal, { EMPTY_FORM, garmentToFormState, buildUpdateGarmentPayload } from '../components/GarmentModal';
 import { SkeletonLoader } from '../components/SkeletonLoader';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -261,23 +261,8 @@ export default function Garments({ externalSearch = '', createTrigger = 0 }: Gar
 
   const openEdit = (g: DBGarment) => {
     trackEvent('order_edit_open', { feature: 'garments' });
-    const firstItem = (g.items ?? [])[0] ?? { garmentName: '', repairType: '', description: '', price: 0 };
     setEditTarget(g);
-    setEditForm({
-      clientName: g.clientName, clientPhone: g.clientPhone,
-      garmentName: firstItem.garmentName,
-      repairType: firstItem.repairType,
-      description: firstItem.description,
-      intakeDate: g.intakeDate || '', deliveryDate: g.deliveryDate,
-      price: firstItem.price, deposit: g.deposit || 0, status: g.status, location: g.location || '',
-      items: (g.items ?? []).map(item => ({
-        garmentName: item.garmentName,
-        repairType: item.repairType,
-        description: item.description,
-        price: item.price,
-        deposit: 0,
-      })),
-    });
+    setEditForm(garmentToFormState(g));
   };
 
   const handleEdit = async (e: React.FormEvent) => {
@@ -288,28 +273,12 @@ export default function Garments({ externalSearch = '', createTrigger = 0 }: Gar
       toast.error('El nombre y teléfono del cliente son obligatorios');
       return;
     }
-    // Fix A1: usar directamente editForm.items (todos los items, no solo el primero)
-    const items = (editForm.items && editForm.items.length > 0 ? editForm.items : []).map(item => ({
-      garmentName: item.garmentName,
-      repairType: item.repairType,
-      description: item.description || '',
-      price: Number(item.price),
-    }));
     // Fix A5: advertir si la fecha de entrega es pasada (sin bloquear el save)
     if (editForm.deliveryDate && editForm.deliveryDate < today) {
       toast.error('Atención: la fecha de entrega es en el pasado');
     }
     try {
-      await updateGarment(editTarget.id, {
-        clientName: editForm.clientName,
-        clientPhone: editForm.clientPhone,
-        intakeDate: editForm.intakeDate,
-        deliveryDate: editForm.deliveryDate,
-        status: editForm.status,
-        location: editForm.location,
-        deposit: Number(editForm.deposit || 0),
-        items,
-      });
+      await updateGarment(editTarget.id, buildUpdateGarmentPayload(editForm));
       // Fix A4: no actualizar estado si el componente fue desmontado
       if (!isMountedRef.current) return;
       toast.success('Orden actualizada correctamente');
@@ -427,10 +396,10 @@ export default function Garments({ externalSearch = '', createTrigger = 0 }: Gar
             <button
               type="button"
               onClick={() => {
-                trackEvent('filter_used', { feature: 'garments', metadata: { filter: 'stale_ready' } });
-                setStatusFilter('listo'); setOnlyOverdue(true); setDateFrom(''); setDateTo('');
+                trackEvent('garments_stale_chip_click', { feature: 'garments', metadata: { count: staleReady.length } });
+                window.location.hash = 'uncollected';
               }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border bg-status-overdue-bg text-status-overdue-text border-status-overdue-border text-xs font-semibold hover:opacity-90 transition-opacity"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full border bg-status-overdue-bg text-status-overdue-text border-status-overdue-border text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
             >
               ⏰ {staleReady.length} lista{staleReady.length > 1 ? 's' : ''} sin retirar
             </button>

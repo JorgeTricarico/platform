@@ -5,17 +5,19 @@ import { BUSINESS } from '../config';
 
 vi.mock('../services/api', () => ({
   fetchStaleGarments: vi.fn(),
+  recordGarmentReminder: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock('../lib/analytics', () => ({
   trackEvent: vi.fn(),
 }));
 
-import { fetchStaleGarments } from '../services/api';
+import { fetchStaleGarments, recordGarmentReminder } from '../services/api';
 import { trackEvent } from '../lib/analytics';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
 });
 
 describe('StaleGarmentsWidget', () => {
@@ -126,5 +128,7 @@ describe('StaleGarmentsWidget', () => {
       feature: 'dashboard',
       metadata: { daysWaiting: 40, tier: 'urgent' },
     });
+    expect(recordGarmentReminder).toHaveBeenCalledWith('0011');
+    expect(screen.getByText('Recordado hoy ✓')).toBeInTheDocument();
   });
 });

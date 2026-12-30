@@ -156,6 +156,9 @@ export default function Dashboard() {
         </Card>
       </div>
 
+      {/* Stale garments widget */}
+      <StaleGarmentsWidget />
+
       {/* Urgent garments */}
       <div>
         <h2 className="text-lg font-semibold mb-3">Prioritarios: Arreglos Pendientes</h2>
@@ -241,9 +244,6 @@ export default function Dashboard() {
           </>
         )}
       </div>
-
-      {/* Stale garments widget */}
-      <StaleGarmentsWidget />
 
       {isModalOpen && (
         <GarmentModal

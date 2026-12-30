@@ -9,6 +9,12 @@ import { buildZencoReadyMsg } from '../lib/whatsapp-zenco-template.js';
 
 const router = Router();
 
+function todayArgentinaDate(): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Buenos_Aires',
+  }).format(new Date());
+}
+
 // --- DASHBOARD ---
 
 router.get('/dashboard', asyncHandler(async (req, res) => {
@@ -135,7 +141,7 @@ router.post('/garments', validate(createGarmentSchema), asyncHandler(async (req,
 
 router.put('/garments/:id/status', validate(updateStatusSchema), asyncHandler(async (req, res) => {
   const id = req.params.id as string;
-  const { status } = req.body;
+  const { status, skipFinance, financeDate } = req.body;
   const prev = await prisma.order.findUnique({ where: { id }, include: { items: true } });
   if (!prev) throw new NotFoundError('Orden no encontrada');
 
@@ -227,17 +233,18 @@ router.put('/garments/:id/status', validate(updateStatusSchema), asyncHandler(as
     }
   }
 
-  if (status === 'entregado') {
+  if (status === 'entregado' && !skipFinance) {
     const balance = totalPrice - prev.deposit;
     if (balance > 0) {
       const finId = `FIN-Z-STATUS-${updated.orderNumber}`;
+      const entryDate = financeDate ?? todayArgentinaDate();
       try {
         await prisma.zencoFinance.upsert({
           where: { id: finId },
-          update: { amount: balance, date: new Date().toISOString().split('T')[0] },
+          update: { amount: balance, date: entryDate },
           create: {
             id: finId,
-            date: new Date().toISOString().split('T')[0],
+            date: entryDate,
             type: 'income',
             category: 'entrega_prenda',
             amount: balance,
@@ -248,12 +255,35 @@ router.put('/garments/:id/status', validate(updateStatusSchema), asyncHandler(as
         // Finance failure must not block status update
       }
     }
+  } else if (prev.status === 'entregado' && status !== 'entregado') {
+    try {
+      await prisma.zencoFinance.deleteMany({
+        where: { id: { in: [`FIN-Z-STATUS-${updated.orderNumber}`, `FIN-Z-DEL-${updated.orderNumber}`] } },
+      });
+    } catch {
+      // Finance rollback failure must not block status update
+    }
   }
 
   res.json({
     ...updated,
     ...(status === 'listo' ? { previousDeliveries, messageMode } : {}),
   });
+}));
+
+router.post('/garments/:id/remind', asyncHandler(async (req, res) => {
+  const id = req.params.id as string;
+  const existing = await prisma.order.findUnique({ where: { id } });
+  if (!existing) throw new NotFoundError('Orden no encontrada');
+  const updated = await prisma.order.update({
+    where: { id },
+    data: {
+      lastRemindedAt: new Date().toISOString(),
+      reminderCount: { increment: 1 },
+    },
+    include: { items: true },
+  });
+  res.json(updated);
 }));
 
 router.put('/garments/:id', validate(updateGarmentSchema), asyncHandler(async (req, res) => {
@@ -296,14 +326,15 @@ router.put('/garments/:id', validate(updateGarmentSchema), asyncHandler(async (r
     const totalPrice = updated.items.reduce((sum: number, item: { price: number }) => sum + item.price, 0);
     const balance = totalPrice - updated.deposit;
     if (balance > 0) {
-      const finId = `FIN-Z-DEL-${updated.orderNumber}`;
+      const finId = `FIN-Z-STATUS-${updated.orderNumber}`;
+      const entryDate = todayArgentinaDate();
       try {
         await prisma.zencoFinance.upsert({
           where: { id: finId },
-          update: { amount: balance, date: new Date().toISOString().split('T')[0] },
+          update: { amount: balance, date: entryDate },
           create: {
             id: finId,
-            date: new Date().toISOString().split('T')[0],
+            date: entryDate,
             type: 'income',
             category: 'entrega_prenda',
             amount: balance,
@@ -312,6 +343,12 @@ router.put('/garments/:id', validate(updateGarmentSchema), asyncHandler(async (r
         });
       } catch {}
     }
+  } else if (prev.status === 'entregado' && data.status !== 'entregado') {
+    try {
+      await prisma.zencoFinance.deleteMany({
+        where: { id: { in: [`FIN-Z-STATUS-${updated.orderNumber}`, `FIN-Z-DEL-${updated.orderNumber}`] } },
+      });
+    } catch {}
   }
 
   res.json(updated);

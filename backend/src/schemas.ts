@@ -46,6 +46,8 @@ export const updateGarmentSchema = createGarmentSchema;
 
 export const updateStatusSchema = z.object({
   status: z.enum(GARMENT_STATUSES),
+  skipFinance: z.boolean().optional(),
+  financeDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato YYYY-MM-DD invalido').optional(),
 });
 
 export const createFinanceSchema = z.object({

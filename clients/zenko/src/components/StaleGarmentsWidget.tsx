@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { fetchStaleGarments } from '../services/api';
+import { fetchStaleGarments, recordGarmentReminder } from '../services/api';
 import type { StaleGarment } from '../services/api';
 import { BUSINESS } from '../config';
 import { SkeletonCard } from './SkeletonLoader';
@@ -9,7 +9,14 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { whatsappLinkProps } from '../lib/phone';
 import { trackEvent } from '../lib/analytics';
-import { getDaysWaiting, getUrgencyTier } from '../lib/reminders';
+import {
+  getDaysWaiting,
+  getUrgencyTier,
+  getRemindedTodayMap,
+  markOrderRemindedToday,
+  isRemindedToday,
+  getDaysSinceLastReminder,
+} from '../lib/reminders';
 import { MessageCircle, ArrowRight } from 'lucide-react';
 
 const MAX_PREVIEW = 5;
@@ -17,10 +24,14 @@ const MAX_PREVIEW = 5;
 export default function StaleGarmentsWidget() {
   const [garments, setGarments] = useState<StaleGarment[]>([]);
   const [loading, setLoading] = useState(true);
+  const [remindedMap, setRemindedMap] = useState<Record<string, string>>(() => getRemindedTodayMap());
 
   useEffect(() => {
     fetchStaleGarments()
-      .then(setGarments)
+      .then((data) => {
+        setGarments(data);
+        setRemindedMap(getRemindedTodayMap());
+      })
       .catch(err => console.error('Error cargando prendas sin retirar:', err))
       .finally(() => setLoading(false));
   }, []);
@@ -40,6 +51,25 @@ export default function StaleGarmentsWidget() {
   const over30 = enriched.filter(x => x.days >= 30).length;
   const over90 = enriched.filter(x => x.days >= 90).length;
   const preview = enriched.slice(0, MAX_PREVIEW);
+
+  const handleRemind = (g: StaleGarment, days: number) => {
+    const tier = getUrgencyTier(days);
+    markOrderRemindedToday(g.id);
+    setRemindedMap(getRemindedTodayMap());
+    const nowIso = new Date().toISOString();
+    setGarments((prev) =>
+      prev.map((item) =>
+        item.id === g.id
+          ? { ...item, lastRemindedAt: nowIso, reminderCount: (item.reminderCount ?? 0) + 1 }
+          : item
+      )
+    );
+    Promise.resolve(recordGarmentReminder(g.id)).catch(() => {});
+    trackEvent('stale_widget_whatsapp_click', {
+      feature: 'dashboard',
+      metadata: { daysWaiting: days, tier },
+    });
+  };
 
   return (
     <Card>
@@ -87,11 +117,24 @@ export default function StaleGarmentsWidget() {
               const msg = BUSINESS.whatsappReminderMsg(g.clientName, itemNames || 'pedido', { daysWaiting: days });
               const linkProps = whatsappLinkProps(g.clientPhone, msg);
               const refDate = g.statusChangedAt ?? g.deliveryDate;
+              const remindedToday = isRemindedToday(g, remindedMap);
+              const daysSince = getDaysSinceLastReminder(g.lastRemindedAt);
 
               return (
                 <div key={g.id} className="flex items-center justify-between gap-3 flex-wrap">
                   <div className="flex-1 min-w-0">
-                    <div className="font-semibold text-sm">{g.clientName}</div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="font-semibold text-sm">{g.clientName}</span>
+                      {remindedToday ? (
+                        <span className="inline-flex items-center rounded-full bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300 px-2 py-0.5 text-[10px] font-semibold">
+                          Recordado hoy ✓
+                        </span>
+                      ) : daysSince !== null && daysSince > 0 ? (
+                        <span className="inline-flex items-center rounded-full bg-muted text-muted-foreground px-2 py-0.5 text-[10px] font-medium">
+                          {daysSince === 1 ? 'Avisado ayer' : `Avisado hace ${daysSince}d`}
+                        </span>
+                      ) : null}
+                    </div>
                     <div className="text-xs text-muted-foreground">{itemNames || 'Sin detalle'}</div>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
@@ -109,10 +152,7 @@ export default function StaleGarmentsWidget() {
                       <a
                         href={linkProps.href}
                         onClick={() => {
-                          trackEvent('stale_widget_whatsapp_click', {
-                            feature: 'dashboard',
-                            metadata: { daysWaiting: days, tier },
-                          });
+                          handleRemind(g, days);
                           linkProps.onClick?.();
                         }}
                         className={cn(buttonVariants({ variant: 'success', size: 'sm' }))}

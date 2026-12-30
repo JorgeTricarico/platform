@@ -48,6 +48,11 @@ describe('usageTracker helpers', () => {
       actor: 'staff',
       feature: 'garment_status',
     });
+    expect(classifyApiRequest('/api/zenco/garments/abc-123/remind', true)).toEqual({
+      business: 'zenco',
+      actor: 'staff',
+      feature: 'uncollected',
+    });
     expect(classifyApiRequest('/api/zenco/finances', true)).toEqual({
       business: 'zenco',
       actor: 'staff',

@@ -37,6 +37,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider, useToast } from './components/ToastContext';
 import { AuthProvider, useAuth } from './components/AuthContext';
 import { setupOnlineSync } from './services/sync';
+import { fetchStaleGarments } from './services/api';
 import { trackEvent, trackPageView } from './lib/analytics';
 import { BUSINESS } from './config/business';
 import logoUrl from './assets/logo.png';
@@ -79,9 +80,24 @@ function AppContent() {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [globalSearch, setGlobalSearch] = useState('');
   const [createTrigger, setCreateTrigger] = useState(0);
+  const [staleCount, setStaleCount] = useState(0);
   const toast = useToast();
   const { user, authRequired, logout } = useAuth();
   const { theme, toggle: toggleTheme } = useTheme();
+
+  useEffect(() => {
+    fetchStaleGarments()
+      .then((list) => setStaleCount(Array.isArray(list) ? list.length : 0))
+      .catch(() => {});
+    const onStaleUpdated = (e: Event) => {
+      const custom = e as CustomEvent<{ count?: number }>;
+      if (typeof custom.detail?.count === 'number') {
+        setStaleCount(custom.detail.count);
+      }
+    };
+    window.addEventListener('zenko:stale-updated', onStaleUpdated);
+    return () => window.removeEventListener('zenko:stale-updated', onStaleUpdated);
+  }, []);
 
   // Sync hash → state (back/forward buttons)
   useEffect(() => {
@@ -137,7 +153,7 @@ function AppContent() {
 
   const handleGlobalSearch = (val: string) => {
     setGlobalSearch(val);
-    if (val) navigate('garments');
+    if (val && activeTab !== 'uncollected') navigate('garments');
   };
 
   const handleFABCreate = () => {
@@ -209,25 +225,41 @@ function AppContent() {
 
         {/* Nav */}
         <nav className="flex-1 px-3 py-5 space-y-2 overflow-y-auto">
-          {NAV_ITEMS.map(({ id, label, Icon }) => (
-            <button
-              key={id}
-              onClick={() => navigate(id)}
-              className={cn(
-                'w-full flex items-center gap-5 px-5 py-4 md:gap-4 md:px-4 md:py-3.5 rounded-xl text-lg md:text-[15px] font-semibold transition-colors',
-                isCollapsed && 'md:justify-center md:px-0 md:py-3.5 md:gap-0',
-                activeTab === id
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              )}
-              title={isCollapsed ? label : undefined}
-            >
-              <Icon className="w-6 h-6 md:w-5 md:h-5 flex-shrink-0" />
-              <span className={cn(isCollapsed && 'md:hidden')}>
-                {label}
-              </span>
-            </button>
-          ))}
+          {NAV_ITEMS.map(({ id, label, Icon }) => {
+            const badge = id === 'uncollected' && staleCount > 0 ? staleCount : null;
+            return (
+              <button
+                key={id}
+                onClick={() => navigate(id)}
+                className={cn(
+                  'relative w-full flex items-center gap-5 px-5 py-4 md:gap-4 md:px-4 md:py-3.5 rounded-xl text-lg md:text-[15px] font-semibold transition-colors',
+                  isCollapsed && 'md:justify-center md:px-0 md:py-3.5 md:gap-0',
+                  activeTab === id
+                    ? 'bg-primary text-primary-foreground shadow-sm'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                )}
+                title={isCollapsed ? (badge ? `${label} (${badge})` : label) : undefined}
+              >
+                <Icon className="w-6 h-6 md:w-5 md:h-5 flex-shrink-0" />
+                <span className={cn('flex-1 text-left', isCollapsed && 'md:hidden')}>
+                  {label}
+                </span>
+                {badge !== null && (
+                  <span
+                    className={cn(
+                      'inline-flex items-center justify-center min-w-[22px] h-5 px-1.5 rounded-full text-[11px] font-bold',
+                      activeTab === id
+                        ? 'bg-white/25 text-primary-foreground'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+                      isCollapsed && 'md:hidden'
+                    )}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
 
 
@@ -319,7 +351,7 @@ function AppContent() {
             <Suspense fallback={<div className="flex items-center justify-center min-h-60 text-muted-foreground">Cargando...</div>}>
               {activeTab === 'dashboard' && <Dashboard />}
               {activeTab === 'garments' && <Garments externalSearch={globalSearch} createTrigger={createTrigger} />}
-              {activeTab === 'uncollected' && <Uncollected />}
+              {activeTab === 'uncollected' && <Uncollected externalSearch={globalSearch} />}
               {activeTab === 'finances' && <Finances />}
               {activeTab === 'clients' && <Clients />}
               {activeTab === 'notifications' && <ClientNotifications />}

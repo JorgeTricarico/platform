@@ -475,6 +475,9 @@ async function run() {
            'uncollected_search_used',
            'reminder_whatsapp_click',
            'uncollected_mark_delivered',
+           'uncollected_delivery_menu_open',
+           'uncollected_undo_delivered',
+           'uncollected_batch_deliver',
            'qr_mode_select',
            'qr_scan_reminder',
            'qr_reminder_whatsapp_click'
@@ -503,11 +506,15 @@ async function run() {
         line(`- **Toggle "Ocultar recordados hoy" (\`uncollected_hide_reminded_toggle\`):** ${uMap.uncollected_hide_reminded_toggle ?? 0}`);
 
         const filterQ = await client.query(
-          `SELECT COALESCE(metadata->>'minDays', '-') AS min_days, count(*) AS cnt
-           FROM public.usage_events
-           WHERE event = 'uncollected_filter_click'
-             AND "createdAt" >= now() - ($1::int || ' days')::interval
-           GROUP BY 1 ORDER BY (CASE WHEN metadata->>'minDays' ~ '^\\d+$' THEN (metadata->>'minDays')::int ELSE 9999 END)`,
+          `SELECT min_days, cnt
+           FROM (
+             SELECT COALESCE(metadata->>'minDays', '-') AS min_days, count(*) AS cnt
+             FROM public.usage_events
+             WHERE event = 'uncollected_filter_click'
+               AND "createdAt" >= now() - ($1::int || ' days')::interval
+             GROUP BY 1
+           ) t
+           ORDER BY CASE WHEN min_days ~ '^\\d+$' THEN min_days::int ELSE 9999 END`,
           [days],
         );
         if (filterQ.rows.length > 0) {
@@ -546,6 +553,21 @@ async function run() {
           [days],
         );
 
+        const delivModeQ = await client.query(
+          `SELECT delivery_source, finance_mode, count(*)::int AS cnt
+           FROM (
+             SELECT
+               COALESCE(metadata->>'deliverySource', 'quick_button') AS delivery_source,
+               COALESCE(metadata->>'financeMode', 'current_month') AS finance_mode
+             FROM public.usage_events
+             WHERE event = 'uncollected_mark_delivered'
+               AND "createdAt" >= now() - ($1::int || ' days')::interval
+           ) t
+           GROUP BY 1, 2
+           ORDER BY cnt DESC`,
+          [days],
+        );
+
         const totalReminders =
           (uMap.reminder_whatsapp_click ?? 0) +
           (uMap.stale_widget_whatsapp_click ?? 0) +
@@ -566,6 +588,15 @@ async function run() {
         line();
         line('### Depuración de prendas viejas ("Ya retiró")');
         line(`- **Total marcadas como entregadas desde "Sin Retirar":** ${uMap.uncollected_mark_delivered ?? 0}`);
+        line(`- **Aperturas del menú de meses (\`uncollected_delivery_menu_open\`):** ${uMap.uncollected_delivery_menu_open ?? 0}`);
+        line(`- **Entregas en lote (\`uncollected_batch_deliver\`):** ${uMap.uncollected_batch_deliver ?? 0}`);
+        line(`- **Deshacer usados (\`uncollected_undo_delivered\`):** ${uMap.uncollected_undo_delivered ?? 0}`);
+        if (delivModeQ.rows.length > 0) {
+          line('- **Modo elegido al entregar (botón rápido vs menú de meses):**');
+          for (const r of delivModeQ.rows) {
+            line(`  - \`${r.delivery_source}\` / \`${r.finance_mode}\`: ${r.cnt}`);
+          }
+        }
         if (delivTierQ.rows.length > 0) {
           for (const r of delivTierQ.rows) {
             line(`  - Tramo \`${r.tier}\`: ${r.total} (recordadas ese mismo día: ${r.reminded_same_day})`);

@@ -64,6 +64,8 @@ export interface DBGarment {
   location?: string;
   scanCount?: number;
   lastScannedAt?: string;
+  lastRemindedAt?: string | null;
+  reminderCount?: number;
   items: OrderItem[];
 }
 
@@ -141,9 +143,28 @@ export interface UpdateGarmentStatusResult extends DBGarment {
   messageMode?: 'long' | 'short';
 }
 
-export const updateGarmentStatus = async (id: string, status: string): Promise<UpdateGarmentStatusResult> => {
-  const res = await mutationFetch(`${API_URL}/garments/${id}/status`, 'PUT', { status });
+export interface UpdateGarmentStatusOptions {
+  skipFinance?: boolean;
+  financeDate?: string;
+}
+
+export const updateGarmentStatus = async (
+  id: string,
+  status: string,
+  options?: UpdateGarmentStatusOptions,
+): Promise<UpdateGarmentStatusResult> => {
+  const payload: { status: string; skipFinance?: boolean; financeDate?: string } = { status };
+  if (options?.skipFinance !== undefined) payload.skipFinance = options.skipFinance;
+  if (options?.financeDate) payload.financeDate = options.financeDate;
+  const res = await mutationFetch(`${API_URL}/garments/${id}/status`, 'PUT', payload);
   if (!res.ok && res.status !== 202) throw new Error("Error al actualizar estado");
+  return res.json();
+};
+
+export const recordGarmentReminder = async (id: string): Promise<DBGarment | null> => {
+  const res = await mutationFetch(`${API_URL}/garments/${id}/remind`, 'POST', {});
+  if (res.status === 202) return null;
+  if (!res.ok) throw new Error("Error al registrar recordatorio");
   return res.json();
 };
 

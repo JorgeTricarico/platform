@@ -4,12 +4,18 @@ import { QrCode, Camera, Package, Truck, CheckCheck, BellRing, FlipHorizontal2, 
 import { cn } from '@/lib/utils';
 import { whatsappLinkProps } from '../lib/phone';
 import { trackEvent } from '../lib/analytics';
-import { fetchGarments, updateGarmentStatus } from '../services/api';
+import { fetchGarments, updateGarmentStatus, recordGarmentReminder, orderTotal } from '../services/api';
 import type { DBGarment } from '../services/api';
 import { useToast } from '../components/ToastContext';
 import { BUSINESS } from '../config/business';
 import { reconcilePendingNotifications } from '../lib/reconcilePending';
-import { getDaysWaiting, getUrgencyTier, markOrderRemindedToday } from '../lib/reminders';
+import {
+  getDaysWaiting,
+  getUrgencyTier,
+  markOrderRemindedToday,
+  isRemindedToday,
+  getDaysSinceLastReminder,
+} from '../lib/reminders';
 
 type ScanMode = 'en_proceso' | 'listo' | 'entregado' | 'recordar';
 
@@ -211,14 +217,22 @@ export default function QRScanner() {
 
   const dismissAlert = useCallback(() => {
     if (alertTimerRef.current) clearTimeout(alertTimerRef.current);
+    const wasReminder = alert?.appliedStatus === 'recordar';
     setAlert(null);
-    cooldownRef.current = false;
-  }, []);
+    if (wasReminder) {
+      setTimeout(() => { cooldownRef.current = false; }, 800);
+    } else {
+      cooldownRef.current = false;
+    }
+  }, [alert]);
 
   const showAlert = useCallback((result: ScanResult) => {
     setAlert(result);
     if (alertTimerRef.current) clearTimeout(alertTimerRef.current);
-    alertTimerRef.current = setTimeout(dismissAlert, ALERT_DURATION);
+    // En modo "recordar" no autocerramos para no perder el botón de WhatsApp
+    if (result.appliedStatus !== 'recordar') {
+      alertTimerRef.current = setTimeout(dismissAlert, ALERT_DURATION);
+    }
   }, [dismissAlert]);
 
   const handleScan = useCallback(async (qrData: string) => {
@@ -243,6 +257,7 @@ export default function QRScanner() {
     // Modo "Recordar Retiro": solo consulta la orden y abre WhatsApp sin alterar su estado en DB.
     if (targetStatus === 'recordar') {
       const daysWaiting = getDaysWaiting(garment);
+      const remaining = Math.max(0, orderTotal(garment) - Number(garment.deposit ?? 0));
       beep(true);
       trackEvent('qr_scan_reminder', {
         feature: 'qr_scanner',
@@ -251,12 +266,11 @@ export default function QRScanner() {
       showAlert({
         garment,
         appliedStatus: 'recordar',
-        remaining: 0,
+        remaining,
         alreadyEntregado: garment.status === 'entregado',
         daysWaiting,
       });
       processingRef.current = false;
-      setTimeout(() => { cooldownRef.current = false; }, 2000);
       return;
     }
 
@@ -487,10 +501,13 @@ export default function QRScanner() {
                       {alert.daysWaiting ?? 0} días sin retirar · Sin cambio de estado
                     </p>
                   )}
+                  {alert.appliedStatus === 'recordar' && alert.alreadyEntregado && (
+                    <p className="text-white/90 text-xs font-medium">Esta orden ya figura como entregada</p>
+                  )}
                   {alert.unchanged && (
                     <p className="text-white/90 text-xs">Sin cambios — no se procesó nada</p>
                   )}
-                  {!alert.unchanged && alert.alreadyEntregado && (
+                  {alert.appliedStatus === 'entregado' && !alert.unchanged && alert.alreadyEntregado && (
                     <p className="text-white/80 text-xs">Pago registrado</p>
                   )}
                 </div>
@@ -517,36 +534,71 @@ export default function QRScanner() {
               {alert.appliedStatus === 'recordar' && (() => {
                 const itemNames = (alert.garment.items ?? []).map(i => i.garmentName).filter(Boolean).join(', ');
                 const daysWaiting = alert.daysWaiting ?? 0;
+                const remindedToday = isRemindedToday(alert.garment);
+                const daysSince = getDaysSinceLastReminder(alert.garment.lastRemindedAt);
                 const msg = BUSINESS.whatsappReminderMsg(alert.garment.clientName, itemNames || 'pedido', { daysWaiting });
                 const linkProps = whatsappLinkProps(alert.garment.clientPhone, msg);
-                return linkProps.href ? (
-                  <a
-                    href={linkProps.href}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      markOrderRemindedToday(alert.garment.id);
-                      trackEvent('qr_reminder_whatsapp_click', {
-                        feature: 'qr_scanner',
-                        metadata: { daysWaiting, tier: getUrgencyTier(daysWaiting) },
-                      });
-                      linkProps.onClick?.();
-                    }}
-                    className="flex items-center justify-center gap-2 w-full rounded-xl bg-[#25D366] hover:bg-[#1ebe5a] text-white font-semibold py-2.5 text-sm transition-colors"
-                  >
-                    <BellRing className="w-4 h-4" />
-                    Enviar recordatorio por WhatsApp
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    disabled
-                    title="Teléfono inválido"
-                    onClick={e => e.stopPropagation()}
-                    className="flex items-center justify-center gap-2 w-full rounded-xl bg-[#25D366] text-white font-semibold py-2.5 text-sm opacity-50 cursor-not-allowed"
-                  >
-                    <BellRing className="w-4 h-4" />
-                    Enviar recordatorio por WhatsApp
-                  </button>
+                return (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between text-xs rounded-lg bg-muted px-3 py-2">
+                      <span className="text-muted-foreground">Estado de pago</span>
+                      {alert.remaining > 0 ? (
+                        <span className="font-semibold text-foreground">
+                          Saldo pendiente: {priceFmt(alert.remaining)}
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-green-600 dark:text-green-400">
+                          Pagado
+                        </span>
+                      )}
+                    </div>
+                    {remindedToday ? (
+                      <p className="text-xs font-semibold text-green-700 dark:text-green-300">
+                        Recordado hoy ✓
+                      </p>
+                    ) : daysSince !== null && daysSince > 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        {daysSince === 1 ? 'Avisado ayer' : `Avisado hace ${daysSince}d`}
+                      </p>
+                    ) : null}
+                    {linkProps.href ? (
+                      <a
+                        href={linkProps.href}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          markOrderRemindedToday(alert.garment.id);
+                          const nowIso = new Date().toISOString();
+                          garmentsRef.current = garmentsRef.current.map(g =>
+                            g.id === alert.garment.id
+                              ? { ...g, lastRemindedAt: nowIso, reminderCount: (g.reminderCount ?? 0) + 1 }
+                              : g
+                          );
+                          Promise.resolve(recordGarmentReminder(alert.garment.id)).catch(() => {});
+                          trackEvent('qr_reminder_whatsapp_click', {
+                            feature: 'qr_scanner',
+                            metadata: { daysWaiting, tier: getUrgencyTier(daysWaiting) },
+                          });
+                          linkProps.onClick?.();
+                          dismissAlert();
+                        }}
+                        className="flex items-center justify-center gap-2 w-full rounded-xl bg-[#25D366] hover:bg-[#1ebe5a] text-white font-semibold py-2.5 text-sm transition-colors"
+                      >
+                        <BellRing className="w-4 h-4" />
+                        Enviar recordatorio por WhatsApp
+                      </a>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled
+                        title="Teléfono inválido"
+                        onClick={e => e.stopPropagation()}
+                        className="flex items-center justify-center gap-2 w-full rounded-xl bg-[#25D366] text-white font-semibold py-2.5 text-sm opacity-50 cursor-not-allowed"
+                      >
+                        <BellRing className="w-4 h-4" />
+                        Enviar recordatorio por WhatsApp
+                      </button>
+                    )}
+                  </div>
                 );
               })()}
 
@@ -609,18 +661,19 @@ export default function QRScanner() {
               )}
             </div>
 
-            {/* Auto-dismiss bar */}
-            <div className="h-1 bg-muted overflow-hidden">
-              <div
-                className={cn(
-                  'h-full animate-[shrink_4s_linear_forwards]',
-                  alert.unchanged ? 'bg-amber-500' :
-                  alert.appliedStatus === 'recordar' ? 'bg-amber-500' :
-                  alert.appliedStatus === 'entregado' ? 'bg-green-500' :
-                  alert.appliedStatus === 'listo' ? 'bg-yellow-500' : 'bg-blue-500'
-                )}
-              />
-            </div>
+            {/* Auto-dismiss bar (oculta en modo recordar) */}
+            {alert.appliedStatus !== 'recordar' && (
+              <div className="h-1 bg-muted overflow-hidden">
+                <div
+                  className={cn(
+                    'h-full animate-[shrink_4s_linear_forwards]',
+                    alert.unchanged ? 'bg-amber-500' :
+                    alert.appliedStatus === 'entregado' ? 'bg-green-500' :
+                    alert.appliedStatus === 'listo' ? 'bg-yellow-500' : 'bg-blue-500'
+                  )}
+                />
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -633,7 +686,7 @@ export default function QRScanner() {
           </div>
           <div>
             <h1 className="text-xl font-bold text-foreground">Escáner QR</h1>
-            <p className="text-xs text-muted-foreground">Leé el cupón y cambiá el estado</p>
+            <p className="text-xs text-muted-foreground">Leé el cupón para cambiar estado o recordar retiro</p>
           </div>
         </div>
 

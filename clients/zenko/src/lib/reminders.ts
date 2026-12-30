@@ -62,3 +62,79 @@ export function markOrderRemindedToday(orderId: string, nowMs = Date.now()): voi
 export function wasRemindedToday(orderId: string, nowMs = Date.now()): boolean {
   return Boolean(getRemindedTodayMap(nowMs)[orderId]);
 }
+
+function toLocalDateIso(isoOrDate: string): string | null {
+  if (!isoOrDate) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoOrDate)) return isoOrDate;
+  const parsed = Date.parse(isoOrDate);
+  if (!Number.isFinite(parsed)) return null;
+  return localTodayIso(parsed);
+}
+
+export function isRemindedToday(
+  order: { id: string; lastRemindedAt?: string | null },
+  localMap: Record<string, string> = {},
+  nowMs = Date.now(),
+): boolean {
+  if (localMap[order.id]) return true;
+  if (!order.lastRemindedAt) return false;
+  return toLocalDateIso(order.lastRemindedAt) === localTodayIso(nowMs);
+}
+
+export function getDaysSinceLastReminder(
+  lastRemindedAt?: string | null,
+  nowMs = Date.now(),
+): number | null {
+  if (!lastRemindedAt) return null;
+  const refStr = toLocalDateIso(lastRemindedAt);
+  if (!refStr) return null;
+  const refMs = Date.parse(`${refStr}T00:00:00Z`);
+  const todayMs = Date.parse(`${localTodayIso(nowMs)}T00:00:00Z`);
+  if (!Number.isFinite(refMs) || !Number.isFinite(todayMs)) return null;
+  return Math.max(0, Math.floor((todayMs - refMs) / 86_400_000));
+}
+
+export interface MonthOption {
+  key: string;
+  label: string;
+  shortLabel: string;
+  financeDate: string;
+  monthsAgo: number;
+}
+
+const MONTH_NAMES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
+];
+
+const MONTH_SHORT_NAMES = [
+  'Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun',
+  'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic',
+];
+
+export function getCurrentMonthLabel(now = new Date()): string {
+  return MONTH_NAMES[now.getMonth()];
+}
+
+export function getRecentMonthsOptions(count = 4, now = new Date()): MonthOption[] {
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+  const options: MonthOption[] = [];
+
+  for (let i = 1; i <= count; i++) {
+    const d = new Date(currentYear, currentMonth - i, 1);
+    const y = d.getFullYear();
+    const m = d.getMonth();
+    const mm = String(m + 1).padStart(2, '0');
+    const yearSuffix = y !== currentYear ? ` ${y}` : '';
+    options.push({
+      key: `${y}-${mm}`,
+      label: `${MONTH_NAMES[m]}${yearSuffix}`,
+      shortLabel: `${MONTH_SHORT_NAMES[m]}${yearSuffix}`,
+      financeDate: `${y}-${mm}-15`,
+      monthsAgo: i,
+    });
+  }
+
+  return options;
+}

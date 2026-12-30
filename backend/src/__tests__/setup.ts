@@ -51,6 +51,7 @@ vi.mock('../db.js', () => {
       upsert: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     mgMasajesFinance: {
       findMany: vi.fn().mockResolvedValue([]),

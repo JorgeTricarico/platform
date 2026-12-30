@@ -64,4 +64,31 @@ describe('ToastProvider + useToast', () => {
     expect(screen.getByText('First')).toBeDefined();
     expect(screen.getByText('Second')).toBeDefined();
   });
+
+  it('supports custom duration and action button (Undo)', () => {
+    const onUndo = vi.fn();
+    function ActionTrigger() {
+      const toast = useToast();
+      return (
+        <button onClick={() => toast.success('Entregado', { duration: 8000, action: { label: 'Deshacer', onClick: onUndo } })}>
+          trigger-action
+        </button>
+      );
+    }
+
+    const { unmount } = render(<ToastProvider><ActionTrigger /></ToastProvider>);
+    fireEvent.click(screen.getByText('trigger-action'));
+    expect(screen.getByText('Entregado')).toBeDefined();
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(screen.getByText('Entregado')).toBeDefined(); // sigue visible a los 5s
+    act(() => { vi.advanceTimersByTime(3100); });
+    expect(screen.queryByText('Entregado')).toBeNull(); // desaparece a los 8s
+    unmount();
+
+    render(<ToastProvider><ActionTrigger /></ToastProvider>);
+    fireEvent.click(screen.getByText('trigger-action'));
+    fireEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('Entregado')).toBeNull();
+  });
 });

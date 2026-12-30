@@ -30,6 +30,49 @@ export const EMPTY_FORM = {
 
 export type GarmentFormState = typeof EMPTY_FORM;
 
+export function garmentToFormState(g: DBGarment): GarmentFormState {
+  const firstItem = (g.items ?? [])[0] ?? { garmentName: '', repairType: '', description: '', price: 0 };
+  return {
+    clientName: g.clientName,
+    clientPhone: g.clientPhone,
+    garmentName: firstItem.garmentName,
+    repairType: firstItem.repairType,
+    description: firstItem.description,
+    intakeDate: g.intakeDate || '',
+    deliveryDate: g.deliveryDate,
+    price: firstItem.price,
+    deposit: g.deposit || 0,
+    status: g.status,
+    location: g.location || '',
+    items: (g.items ?? []).map(item => ({
+      garmentName: item.garmentName,
+      repairType: item.repairType,
+      description: item.description,
+      price: item.price,
+      deposit: 0,
+    })),
+  };
+}
+
+export function buildUpdateGarmentPayload(form: GarmentFormState) {
+  const items = (form.items && form.items.length > 0 ? form.items : []).map(item => ({
+    garmentName: item.garmentName,
+    repairType: item.repairType,
+    description: item.description || '',
+    price: Number(item.price),
+  }));
+  return {
+    clientName: form.clientName,
+    clientPhone: form.clientPhone,
+    intakeDate: form.intakeDate,
+    deliveryDate: form.deliveryDate,
+    status: form.status,
+    location: form.location,
+    deposit: Number(form.deposit || 0),
+    items,
+  };
+}
+
 // Función pura: precio sugerido basado en historial (busca en items de órdenes anteriores)
 export function getPriceSuggestion(
   garmentName: string,

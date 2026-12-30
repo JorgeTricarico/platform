@@ -82,6 +82,7 @@ export function classifyApiRequest(
     if (lower.includes('/dashboard')) feature = 'dashboard';
     else if (lower.includes('/photos')) feature = 'garment_photos';
     else if (lower.includes('/garments') && lower.includes('/status')) feature = 'garment_status';
+    else if (lower.includes('/garments') && lower.includes('/remind')) feature = 'uncollected';
     else if (lower.includes('/garments')) feature = 'garments';
     else if (lower.includes('/finances')) feature = 'finances';
     else if (lower.includes('/clients')) feature = 'clients';

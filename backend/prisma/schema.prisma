@@ -60,6 +60,8 @@ model Order {
   createdAt       DateTime    @default(now())
   scanCount       Int         @default(0)
   lastScannedAt   String?
+  lastRemindedAt  String?
+  reminderCount   Int         @default(0)
   items           OrderItem[]
 
   @@index([status])

@@ -23,7 +23,7 @@ const mockWA = whatsappService as unknown as {
 const mockPrisma = prisma as unknown as {
   order: { findMany: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; updateMany: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; groupBy: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
   orderItem: { findMany: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn>; createMany: ReturnType<typeof vi.fn>; deleteMany: ReturnType<typeof vi.fn> };
-  zencoFinance: { findMany: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn>; upsert: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn> };
+  zencoFinance: { findMany: ReturnType<typeof vi.fn>; create: ReturnType<typeof vi.fn>; upsert: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; deleteMany: ReturnType<typeof vi.fn> };
   client: { findMany: ReturnType<typeof vi.fn>; findFirst: ReturnType<typeof vi.fn>; upsert: ReturnType<typeof vi.fn>; count: ReturnType<typeof vi.fn>; delete: ReturnType<typeof vi.fn>; update: ReturnType<typeof vi.fn> };
   garmentPhoto: { deleteMany: ReturnType<typeof vi.fn> };
   notification: { create: ReturnType<typeof vi.fn> };
@@ -588,7 +588,7 @@ describe('PUT /api/zenco/garments/:id', () => {
     });
   });
 
-  it('uses upsert with deterministic id FIN-Z-DEL-{orderNumber} when status changes to entregado', async () => {
+  it('uses upsert with unified deterministic id FIN-Z-STATUS-{orderNumber} when status changes to entregado', async () => {
     const update = {
       clientName: 'Ana', clientPhone: '1234', status: 'entregado',
       intakeDate: '2026-04-01', deliveryDate: '2026-04-08', deposit: 500,
@@ -604,11 +604,135 @@ describe('PUT /api/zenco/garments/:id', () => {
     expect(mockPrisma.zencoFinance.upsert).toHaveBeenCalledOnce();
     expect(mockPrisma.zencoFinance.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'FIN-Z-DEL-42' },
-        create: expect.objectContaining({ id: 'FIN-Z-DEL-42', type: 'income', category: 'entrega_prenda' }),
+        where: { id: 'FIN-Z-STATUS-42' },
+        create: expect.objectContaining({ id: 'FIN-Z-STATUS-42', type: 'income', category: 'entrega_prenda' }),
       })
     );
     expect(mockPrisma.zencoFinance.create).not.toHaveBeenCalled();
+  });
+
+  it('deletes deterministic finance records when reverting from entregado to listo via PUT /garments/:id', async () => {
+    const prevOrder = makeOrder({ id: 'ORD-REV', orderNumber: 77, status: 'entregado', deposit: 0 });
+    const update = {
+      clientName: 'Ana', clientPhone: '1234', status: 'listo',
+      intakeDate: '2026-04-01', deliveryDate: '2026-04-08', deposit: 0,
+      items: [{ garmentName: 'Pantalon', repairType: 'dobladillo', description: '', price: 3500 }],
+    };
+    mockPrisma.order.findUnique.mockResolvedValueOnce(prevOrder);
+    mockPrisma.order.update.mockResolvedValue({ ...prevOrder, status: 'listo' });
+    mockPrisma.zencoFinance.deleteMany.mockResolvedValue({ count: 1 });
+
+    const res = await request(app).put('/api/zenco/garments/ORD-REV').set('Authorization', authHeader('zenco')).send(update);
+    expect(res.status).toBe(200);
+    expect(mockPrisma.zencoFinance.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['FIN-Z-STATUS-77', 'FIN-Z-DEL-77'] } },
+    });
+  });
+});
+
+describe('PUT /api/zenco/garments/:id/status finance options & revert', () => {
+  it('skips creating finance entry when skipFinance is true', async () => {
+    const order = makeOrder({ id: 'ORD-SF', orderNumber: 88, status: 'listo', deposit: 0,
+      items: [{ id: 'I1', orderId: 'ORD-SF', garmentName: 'Jean', repairType: 'ruedo', description: '', price: 10000 }] });
+    mockPrisma.order.findUnique.mockResolvedValueOnce(order);
+    mockPrisma.order.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const res = await request(app)
+      .put('/api/zenco/garments/ORD-SF/status')
+      .set('Authorization', authHeader('zenco'))
+      .send({ status: 'entregado', skipFinance: true });
+
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('entregado');
+    expect(mockPrisma.zencoFinance.upsert).not.toHaveBeenCalled();
+  });
+
+  it('uses custom financeDate in zencoFinance upsert when provided', async () => {
+    const order = makeOrder({ id: 'ORD-FD', orderNumber: 89, status: 'listo', deposit: 2000,
+      items: [{ id: 'I1', orderId: 'ORD-FD', garmentName: 'Camisa', repairType: 'entalle', description: '', price: 12000 }] });
+    mockPrisma.order.findUnique.mockResolvedValueOnce(order);
+    mockPrisma.order.updateMany.mockResolvedValueOnce({ count: 1 });
+    mockPrisma.zencoFinance.upsert.mockResolvedValueOnce({});
+
+    const res = await request(app)
+      .put('/api/zenco/garments/ORD-FD/status')
+      .set('Authorization', authHeader('zenco'))
+      .send({ status: 'entregado', financeDate: '2026-10-15' });
+
+    expect(res.status).toBe(200);
+    expect(mockPrisma.zencoFinance.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'FIN-Z-STATUS-89' },
+        update: expect.objectContaining({ amount: 10000, date: '2026-10-15' }),
+        create: expect.objectContaining({ id: 'FIN-Z-STATUS-89', amount: 10000, date: '2026-10-15' }),
+      }),
+    );
+  });
+
+  it('rejects invalid financeDate format with 400', async () => {
+    const res = await request(app)
+      .put('/api/zenco/garments/ORD-FD/status')
+      .set('Authorization', authHeader('zenco'))
+      .send({ status: 'entregado', financeDate: '15/10/2026' });
+
+    expect(res.status).toBe(400);
+    expect(mockPrisma.zencoFinance.upsert).not.toHaveBeenCalled();
+  });
+
+  it('deletes finance records when reverting from entregado to listo', async () => {
+    const order = makeOrder({ id: 'ORD-UNDO', orderNumber: 90, status: 'entregado', deposit: 0 });
+    mockPrisma.order.findUnique.mockResolvedValueOnce(order);
+    mockPrisma.order.updateMany.mockResolvedValueOnce({ count: 1 });
+    mockPrisma.client.findFirst.mockResolvedValueOnce(null);
+    mockPrisma.zencoFinance.deleteMany.mockResolvedValueOnce({ count: 1 });
+
+    const res = await request(app)
+      .put('/api/zenco/garments/ORD-UNDO/status')
+      .set('Authorization', authHeader('zenco'))
+      .send({ status: 'listo' });
+
+    expect(res.status).toBe(200);
+    expect(mockPrisma.zencoFinance.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ['FIN-Z-STATUS-90', 'FIN-Z-DEL-90'] } },
+    });
+  });
+});
+
+describe('POST /api/zenco/garments/:id/remind', () => {
+  it('updates lastRemindedAt and increments reminderCount', async () => {
+    const order = makeOrder({ id: 'ORD-REM', orderNumber: 91, status: 'listo', reminderCount: 0 });
+    const updatedOrder = { ...order, lastRemindedAt: '2026-12-30T16:00:00.000Z', reminderCount: 1 };
+    mockPrisma.order.findUnique.mockResolvedValueOnce(order);
+    mockPrisma.order.update.mockResolvedValueOnce(updatedOrder);
+
+    const res = await request(app)
+      .post('/api/zenco/garments/ORD-REM/remind')
+      .set('Authorization', authHeader('zenco'));
+
+    expect(res.status).toBe(200);
+    expect(mockPrisma.order.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'ORD-REM' },
+        data: {
+          lastRemindedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+          reminderCount: { increment: 1 },
+        },
+        include: { items: true },
+      }),
+    );
+    expect(res.body.reminderCount).toBe(1);
+    expect(res.body.lastRemindedAt).toBeDefined();
+  });
+
+  it('returns 404 when order does not exist', async () => {
+    mockPrisma.order.findUnique.mockResolvedValueOnce(null);
+
+    const res = await request(app)
+      .post('/api/zenco/garments/NO-SUCH-ORDER/remind')
+      .set('Authorization', authHeader('zenco'));
+
+    expect(res.status).toBe(404);
+    expect(mockPrisma.order.update).not.toHaveBeenCalled();
   });
 });
 
